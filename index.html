@@ -687,7 +687,9 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       const posObj = { id: tradeId, dir: labelDir, mode: 'REAL', stk, entry: spot, openedAt, livePnl: 0, statusTag: isSplit ? '50/50 SPLIT' : 'OPEN', closeFn: null };
       activeTrades.push(posObj);
       renderActivePositions();
-
+      realBal = +(realBal - stk).toFixed(2);
+      syncWallet();
+ 
       try {
         const optBase = ['https://', 'api.', 'derivws.', 'com/trading/v1/options/ws/deriv'].join('');
         const hdrs = { 'Authorization': 'Bearer ' + apiTok, 'Content-Type': 'application/json' };
@@ -745,6 +747,9 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
             activeTrades = activeTrades.filter(x => x.id !== tradeId);
             renderActivePositions();
             wsOrder.close();
+                     realBal = +(realBal + stk).toFixed(2);
+          syncWallet();
+ 
             return note('tradeAlert', '❌ ' + d.error.message, 'err');
           }
           if (d.msg_type === 'buy') {
@@ -782,7 +787,9 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
               note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} LIVE P/L: $${totalLive} (${posObj.statusTag})`, totalLive >= 0 ? 'ok' : '');
             } else if (!lg.sold) {
               lg.sold = true;
-              realBal = +(realBal + lg.pnl).toFixed(2);
+                           const legStakePaid = legNum === 1 ? leg1Stk : leg2Stk;
+              realBal = +(realBal + legStakePaid + lg.pnl).toFixed(2);
+             
               pnl = +(pnl + lg.pnl).toFixed(2);
               syncWallet(); refreshStats();
 
@@ -811,6 +818,9 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       } catch (err) {
         activeTrades = activeTrades.filter(x => x.id !== tradeId);
         renderActivePositions();
+             realBal = +(realBal + stk).toFixed(2);
+      syncWallet();
+       
         note('tradeAlert', '❌ ' + err.message, 'err');
       }
       return;
@@ -823,6 +833,9 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
     const leg1Stk = isSplit ? +(stk / 2).toFixed(2) : stk;
     const leg2Stk = isSplit ? +(stk - leg1Stk).toFixed(2) : 0;
     let leg1Sold = false, leg1Pnl = 0, leg2Pnl = 0, beLocked = false, leg1Credited = false;
+       demoBal = +(demoBal - stk).toFixed(2);
+    syncWallet();
+   
     const posObj = { id: tradeId, dir: labelDir, mode: 'DEMO', stk, entry, openedAt, livePnl: 0, statusTag: isSplit ? '50/50 SPLIT' : 'OPEN', closeFn: null };
     activeTrades.push(posObj);
     renderActivePositions();
@@ -832,8 +845,10 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       activeTrades = activeTrades.filter(x => x.id !== tradeId);
       renderActivePositions();
       lastTradeClosedAt = Date.now();
+            const remPrincipal = +(stk - (leg1Credited ? leg1Stk : 0)).toFixed(2);
       const remNet = +(net - (leg1Credited ? leg1Pnl : 0)).toFixed(2);
-      demoBal = +(demoBal + remNet).toFixed(2);
+      demoBal = +(demoBal + remPrincipal + remNet).toFixed(2);
+     
       pnl = +(pnl + remNet).toFixed(2);
       syncWallet();
       addLog(`DEMO R_10 ${labelDir} SPLIT`, net);
@@ -863,7 +878,8 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
           leg1Pnl = +(leg1Stk * 0.50).toFixed(2);
           beLocked = 0.05;
           leg1Credited = true;
-          demoBal = +(demoBal + leg1Pnl).toFixed(2);
+                    demoBal = +(demoBal + leg1Stk + leg1Pnl).toFixed(2);
+ 
           pnl = +(pnl + leg1Pnl).toFixed(2);
           syncWallet();
           refreshStats();
