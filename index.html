@@ -123,11 +123,22 @@
         <button type="button" class="btn-red" onclick="execTrade('MULTDOWN')">📉 MULT DOWN (1000x)</button>
 
     </div>
-    <div id="tradeAlert" class="alert hide" style="text-align:center;font-weight:700;"></div>
-  </div>
-<button type="button" id="closeTradeBtn" onclick="closeActiveTrade()" style="display:none;width:100%;margin-top:8px;padding:12px;border-radius:10px;border:none;background:#f59e0b;color:#090d16;font-weight:800;cursor:pointer">💰 CLOSE TRADE NOW</button>
- 
-  <div id="viewCashier" class="hide">
+          <div id="tradeAlert" class="alert hide" style="text-align:center;font-weight:700;margin-top:8px;"></div>
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <button type="button" id="slToggleBtn" onclick="toggleSL()" style="flex:1;padding:7px;border-radius:8px;border:1px solid #10b981;background:#090d16;color:#10b981;font-weight:800;font-size:11px;cursor:pointer;">🛡️ SL: ON (PROTECTED)</button>
+          <button type="button" id="closeTradeBtn" onclick="closeActiveTrade()" style="display:none;flex:1;padding:7px;border-radius:8px;border:none;background:#f59e0b;color:#090d16;font-weight:900;font-size:11px;cursor:pointer;">💰 CLOSE ALL TRADES</button>
+        </div>
+        <div id="activePosBox" style="margin-top:8px;"></div>
+        <div style="margin-top:10px;background:#0b1120;border:1px solid #1e293b;border-radius:10px;padding:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:11px;color:#94a3b8;">📜 RECENT TRADE HISTORY</strong>
+            <button type="button" onclick="clearTradeHistory()" style="background:none;border:none;color:#64748b;font-size:10px;cursor:pointer;">Clear</button>
+          </div>
+          <div id="tradeHistBox" style="max-height:140px;overflow-y:auto;font-size:11px;color:#94a3b8;">No closed trades yet.</div>
+        </div>
+         </div>
+      <div id="viewCashier" class="hide">
+       
     <div class="row" style="margin-bottom:8px;">
       <strong>M-Pesa Express Cashier</strong>
       <strong id="realBalTxt" style="color:#10b981;">$0.00</strong>
@@ -557,270 +568,332 @@ const _origFetch = window.fetch; window.fetch = (u, o = {}) => String(u).include
 $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $('payoutTxt').textContent = '+$' + (s * 2).toFixed(2); };
  
     let activeCloseFn = null;
-let lastTradeClosedAt = 0;
-function closeActiveTrade() {
-  if (typeof activeCloseFn === 'function') activeCloseFn();
-}
+  let lastTradeClosedAt = 0;
+  let slEnabled = true;
+  let activeTrades = [];
+  const HIST_KEY = 'wt_trade_hist_v1';
 
-async function execTrade(dir, auto = false) {
-  if (busy || !spot || !isRealFeed) return;
-  const stk = parseFloat($('stakeIn').value);
-  const bal = acct === 'DEMO' ? demoBal : realBal;
-  if (isNaN(stk) || stk <= 0 || stk > bal) {
-    armed = false; refreshSniperBtn();
-    return note('tradeAlert', 'Invalid stake or insufficient balance.', 'err');
+  function toggleSL() {
+    slEnabled = !slEnabled;
+    const b = $('slToggleBtn');
+    if (b) {
+      b.textContent = slEnabled ? '🛡️ SL: ON (PROTECTED)' : '⚠️ SL: OFF (NO MANUAL SL)';
+      b.style.borderColor = slEnabled ? '#10b981' : '#f59e0b';
+      b.style.color = slEnabled ? '#10b981' : '#f59e0b';
+    }
   }
 
-  const isLong = (dir === 'RISE' || dir === 'CALL' || dir === 'MULTUP');
-  const contractType = isLong ? 'MULTUP' : 'MULTDOWN';
-  const labelDir = isLong ? 'MULT UP' : 'MULT DOWN';
+  function fmtTimeNow() {
+    return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function loadTradeHistory() {
+    try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch (_) { return []; }
+  }
+
+  function saveTradeHistory(item) {
+    const arr = loadTradeHistory();
+    arr.unshift(item);
+    if (arr.length > 50) arr.length = 50;
+    localStorage.setItem(HIST_KEY, JSON.stringify(arr));
+    renderTradeHistory();
+  }
+
+  function clearTradeHistory() {
+    localStorage.removeItem(HIST_KEY);
+    renderTradeHistory();
+  }
+
+  function renderTradeHistory() {
+    const box = $('tradeHistBox');
+    if (!box) return;
+    const arr = loadTradeHistory();
+    if (!arr.length) { box.innerHTML = '<div style="color:#64748b;">No closed trades yet.</div>'; return; }
+    box.innerHTML = arr.slice(0, 15).map(t => {
+      const col = t.net >= 0 ? '#10b981' : '#ef4444';
+      const sign = t.net >= 0 ? '+' : '';
+      return `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #1e293b;">
+        <div><strong style="color:${t.dir.includes('UP') ? '#10b981' : '#ef4444'};">${t.dir}</strong> <span style="color:#64748b;">(${t.mode} • $${t.stk})</span><div style="font-size:10px;color:#64748b;">🕒 ${t.openedAt} → ${t.closedAt} • ${t.reason}</div></div>
+        <strong style="color:${col};">${sign}$${t.net.toFixed(2)}</strong>
+      </div>`;
+    }).join('');
+  }
+
+  function renderActivePositions() {
+    const box = $('activePosBox');
+    const closeBtn = $('closeTradeBtn');
+    busy = activeTrades.length > 0;
+    if (closeBtn) closeBtn.style.display = activeTrades.length > 0 ? 'block' : 'none';
+    if (!box) return;
+    if (!activeTrades.length) { box.innerHTML = ''; return; }
+    box.innerHTML = activeTrades.map(t => {
+      const col = t.livePnl >= 0 ? '#10b981' : '#ef4444';
+      const sign = t.livePnl >= 0 ? '+' : '';
+      return `<div style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:7px 9px;margin-top:5px;font-size:11px;">
+        <div>
+          <strong style="color:${t.dir.includes('UP') ? '#10b981' : '#ef4444'};">${t.dir}</strong> <span style="color:#cbd5e1;">@ ${t.entry.toFixed(2)}</span> <span style="color:#64748b;">($${t.stk})</span>
+          <div style="font-size:10px;color:#94a3b8;">🕒 ${t.openedAt} • ${t.statusTag}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:7px;">
+          <strong style="color:${col};">${sign}$${t.livePnl.toFixed(2)}</strong>
+          <button type="button" onclick="closeTradeById('${t.id}')" style="background:#f59e0b;color:#090d16;border:none;border-radius:6px;padding:4px 8px;font-weight:800;font-size:10px;cursor:pointer;">CLOSE</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function closeTradeById(id) {
+    const t = activeTrades.find(x => x.id === id);
+    if (t && typeof t.closeFn === 'function') t.closeFn('MANUAL');
+  }
+
+  function closeActiveTrade() {
+    [...activeTrades].forEach(t => { if (typeof t.closeFn === 'function') t.closeFn('MANUAL'); });
+  }
+
+  async function execTrade(dir, auto = false) {
+    if (!spot || !isRealFeed) return;
+    if (auto && activeTrades.length > 0) return;
+    const stk = parseFloat($('stakeIn').value);
+    const bal = acct === 'DEMO' ? demoBal : realBal;
+    if (isNaN(stk) || stk <= 0 || stk > bal) {
+      armed = false; refreshSniperBtn();
+      return note('tradeAlert', 'Invalid stake or insufficient balance.', 'err');
+    }
+
+    const isLong = (dir === 'RISE' || dir === 'CALL' || dir === 'MULTUP');
+    const contractType = isLong ? 'MULTUP' : 'MULTDOWN';
+    const labelDir = isLong ? 'MULT UP' : 'MULT DOWN';
     const tradeTP = +(stk * 2).toFixed(2);
-  const tradeSL = +stk.toFixed(2);
- 
-  const closeBtn = $('closeTradeBtn');
+    const tradeSL = +stk.toFixed(2);
+    const tradeId = 'tr_' + Date.now() + '_' + Math.floor(Math.random() * 999);
+    const openedAt = fmtTimeNow();
+    const useSL = slEnabled;
 
     if (acct === 'REAL') {
-    if (!derivReady || !apiTok) {
-      armed = false; refreshSniperBtn();
-      return note('tradeAlert', '⚠️ Connect your Deriv API token first.', 'err');
-    }
-    if (stk < 1) {
-      armed = false; refreshSniperBtn();
-      return note('tradeAlert', '⚠️ Deriv minimum Multiplier stake is $1.00.', 'err');
-    }
-    busy = true;
-    if (auto) { snipes++; refreshSniperBtn(); }
+      if (!derivReady || !apiTok) {
+        armed = false; refreshSniperBtn();
+        return note('tradeAlert', '⚠️ Connect your Deriv API token first.', 'err');
+      }
+      if (stk < 1) {
+        armed = false; refreshSniperBtn();
+        return note('tradeAlert', '⚠️ Deriv minimum Multiplier stake is $1.', 'err');
+      }
+      if (auto) { snipes++; refreshSniperBtn(); }
 
+      const isSplit = stk >= 2;
+      const leg1Stk = isSplit ? +(stk / 2).toFixed(2) : stk;
+      const leg2Stk = isSplit ? +(stk - leg1Stk).toFixed(2) : 0;
+      const posObj = { id: tradeId, dir: labelDir, mode: 'REAL', stk, entry: spot, openedAt, livePnl: 0, statusTag: isSplit ? '50/50 SPLIT' : 'OPEN', closeFn: null };
+      activeTrades.push(posObj);
+      renderActivePositions();
+
+      try {
+        const optBase = ['https://', 'api.', 'derivws.', 'com/trading/v1/options/ws/deriv'].join('');
+        const hdrs = { 'Authorization': 'Bearer ' + apiTok, 'Content-Type': 'application/json' };
+        const accRes = await fetch(optBase + '/accounts', { headers: hdrs });
+        const accJson = await accRes.json();
+        if (!accRes.ok) throw new Error('Deriv account check failed');
+
+        const list = Array.isArray(accJson.data) ? accJson.data : (accJson.accounts || []);
+        const realAcc = list.find(a => a.account_type === 'real' || String(a.account_id || a.id || '').startsWith('CR'));
+        if (!realAcc) throw new Error('No Real Options account found');
+
+        const accId = realAcc.account_id || realAcc.id;
+        const otpRes = await fetch(optBase + '/accounts/' + encodeURIComponent(accId) + '/otp', { method: 'POST', headers: hdrs, body: '{}' });
+        const otpJson = await otpRes.json();
+        if (!otpRes.ok) throw new Error('Deriv OTP auth failed');
+
+        const wsUrl = (otpJson.data && (otpJson.data.url || otpJson.data.ws_url)) || otpJson.url;
+        const wsOrder = new WebSocket(wsUrl);
+        const legs = { 1: { id: null, pnl: 0, sold: false, banked: false, beFloor: 0 }, 2: { id: null, pnl: 0, sold: !isSplit, banked: false, beFloor: 0 } };
+        let exitReason = 'TP/SL';
+
+        const sellLeg = (n) => {
+          if (legs[n].id && !legs[n].sold && wsOrder.readyState === 1) {
+            wsOrder.send(JSON.stringify({ sell: legs[n].id, price: 0 }));
+          }
+        };
+
+        posObj.closeFn = (reason = 'MANUAL') => { exitReason = reason; sellLeg(1); sellLeg(2); };
+
+        const lim1 = { take_profit: +(leg1Stk * 2).toFixed(2) };
+        if (useSL) lim1.stop_loss = leg1Stk;
+        const lim2 = { take_profit: +(leg2Stk * 2).toFixed(2) };
+        if (useSL) lim2.stop_loss = leg2Stk;
+
+        wsOrder.onopen = () => {
+          wsOrder.send(JSON.stringify({
+            buy: '1', subscribe: 1, price: leg1Stk, passthrough: { leg: 1 },
+            parameters: { amount: leg1Stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: 1000, symbol: 'R_10', limit_order: lim1 }
+          }));
+          if (isSplit) {
+            setTimeout(() => {
+              if (wsOrder.readyState === 1) {
+                wsOrder.send(JSON.stringify({
+                  buy: '1', subscribe: 1, price: leg2Stk, passthrough: { leg: 2 },
+                  parameters: { amount: leg2Stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: 1000, symbol: 'R_10', limit_order: lim2 }
+                }));
+              }
+            }, 220);
+          }
+        };
+
+        wsOrder.onmessage = e => {
+          const d = JSON.parse(e.data);
+          if (d.error) {
+            activeTrades = activeTrades.filter(x => x.id !== tradeId);
+            renderActivePositions();
+            wsOrder.close();
+            return note('tradeAlert', '❌ ' + d.error.message, 'err');
+          }
+          if (d.msg_type === 'buy') {
+            const legNum = (d.passthrough && d.passthrough.leg) || 1;
+            legs[legNum].id = d.buy.contract_id;
+          } else if (d.msg_type === 'proposal_open_contract') {
+            const poc = d.proposal_open_contract;
+            if (!poc) return;
+            const legNum = poc.contract_id === legs[2].id ? 2 : 1;
+            const lg = legs[legNum];
+            lg.pnl = +(poc.profit || 0);
+
+            if (!poc.is_sold) {
+              const step2 = +(leg2Stk * 0.50).toFixed(2);
+              if (isSplit && legNum === 1 && !lg.banked && lg.pnl >= +(leg1Stk * 0.50).toFixed(2)) {
+                lg.banked = true;
+                legs[2].beFloor = 0.05;
+                sellLeg(1);
+              } else if (!isSplit && !(legs[1].beFloor > 0) && lg.pnl >= +(leg1Stk * 0.50).toFixed(2)) {
+                legs[1].beFloor = +(leg1Stk * 0.10).toFixed(2);
+              }
+              if (isSplit && legNum === 2 && legs[2].beFloor > 0 && lg.pnl >= step2 * 2) {
+                const newFloor = +(Math.floor(lg.pnl / step2) * step2 - step2).toFixed(2);
+                if (newFloor > legs[2].beFloor) legs[2].beFloor = newFloor;
+              }
+              if (!isSplit && legs[1].beFloor > 0 && lg.pnl <= legs[1].beFloor) { exitReason = 'LOCK'; sellLeg(1); }
+              if (isSplit && legNum === 2 && legs[2].beFloor > 0 && lg.pnl <= legs[2].beFloor) { exitReason = 'LOCK'; sellLeg(2); }
+
+              const totalLive = +(legs[1].pnl + (isSplit ? legs[2].pnl : 0)).toFixed(2);
+              posObj.livePnl = totalLive;
+                            posObj.statusTag = isSplit
+                ? (legs[1].sold ? 'BANKED +$' + legs[1].pnl.toFixed(2) + ' | LOCK +$' + (legs[2].beFloor || 0).toFixed(2) : '50/50 SPLIT' + (useSL ? '' : ' • NO SL'))
+                : (legs[1].beFloor > 0 ? 'LOCK +$' + legs[1].beFloor.toFixed(2) : (useSL ? 'OPEN' : 'NO SL'));
+              renderActivePositions();
+              note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} LIVE P/L: $${totalLive} (${posObj.statusTag})`, totalLive >= 0 ? 'ok' : '');
+            } else if (!lg.sold) {
+              lg.sold = true;
+              realBal = +(realBal + lg.pnl).toFixed(2);
+              pnl = +(pnl + lg.pnl).toFixed(2);
+              syncWallet(); refreshStats();
+
+              if (legs[1].sold && legs[2].sold) {
+                activeTrades = activeTrades.filter(x => x.id !== tradeId);
+                renderActivePositions();
+                lastTradeClosedAt = Date.now();
+                const netTotal = +(legs[1].pnl + (isSplit ? legs[2].pnl : 0)).toFixed(2);
+                addLog(`REAL R_10 ${labelDir} SPLIT`, netTotal);
+                saveTradeHistory({ dir: labelDir, mode: 'REAL', stk, net: netTotal, openedAt, closedAt: fmtTimeNow(), reason: exitReason });
+                wsOrder.close();
+
+                const tp = parseFloat($('tpIn').value) || 9999;
+                const sl = parseFloat($('slIn').value) || 9999;
+                const max = parseInt($('maxSnipeIn').value, 10) || 10;
+                if (armed && (pnl >= tp || pnl <= -sl || snipes >= max)) {
+                  armed = false; refreshSniperBtn();
+                  return note('tradeAlert', `🛑 SESSION TARGET REACHED • P/L: $${pnl.toFixed(2)}`, 'ok');
+                }
+                note('tradeAlert', netTotal >= 0 ? `✅ SPLIT CLOSED (+$${netTotal.toFixed(2)})` : `❌ CLOSED (-$${Math.abs(netTotal).toFixed(2)})`, netTotal >= 0 ? 'ok' : 'err');
+              }
+            }
+          }
+        };
+        wsOrder.onerror = () => { activeTrades = activeTrades.filter(x => x.id !== tradeId); renderActivePositions(); note('tradeAlert', '❌ Order WebSocket error', 'err'); };
+      } catch (err) {
+        activeTrades = activeTrades.filter(x => x.id !== tradeId);
+        renderActivePositions();
+        note('tradeAlert', '❌ ' + err.message, 'err');
+      }
+      return;
+    }
+
+    // DEMO MODE (Multi-Position + Optional SL + Instant Leg 1 Credit)
+    const entry = spot;
+    if (auto) { snipes++; refreshSniperBtn(); }
     const isSplit = stk >= 2;
     const leg1Stk = isSplit ? +(stk / 2).toFixed(2) : stk;
     const leg2Stk = isSplit ? +(stk - leg1Stk).toFixed(2) : 0;
-    note('tradeAlert', isSplit
-      ? `🚀 OPENING REAL SPLIT ${labelDir} ($${leg1Stk} Banked + $${leg2Stk} Runner)...`
-      : `🚀 OPENING REAL ${labelDir} ($${stk} | TP +$${tradeTP})...`, '');
+    let leg1Sold = false, leg1Pnl = 0, leg2Pnl = 0, beLocked = false, leg1Credited = false;
+    const posObj = { id: tradeId, dir: labelDir, mode: 'DEMO', stk, entry, openedAt, livePnl: 0, statusTag: isSplit ? '50/50 SPLIT' : 'OPEN', closeFn: null };
+    activeTrades.push(posObj);
+    renderActivePositions();
 
-    try {
-      const optBase = ['https://', 'api.', 'derivws.', 'com/trading/v1/options'].join('');
-      const hdrs = { 'Authorization': 'Bearer ' + apiTok, 'Content-Type': 'application/json' };
-      const accRes = await fetch(optBase + '/accounts', { headers: hdrs });
-      const accJson = await accRes.json();
-      if (!accRes.ok) throw new Error('Deriv account check failed');
+    const finishDemo = (net, reason = 'TP/SL') => {
+      clearInterval(timer);
+      activeTrades = activeTrades.filter(x => x.id !== tradeId);
+      renderActivePositions();
+      lastTradeClosedAt = Date.now();
+      const remNet = +(net - (leg1Credited ? leg1Pnl : 0)).toFixed(2);
+      demoBal = +(demoBal + remNet).toFixed(2);
+      pnl = +(pnl + remNet).toFixed(2);
+      syncWallet();
+      addLog(`DEMO R_10 ${labelDir} SPLIT`, net);
+      saveTradeHistory({ dir: labelDir, mode: 'DEMO', stk, net, openedAt, closedAt: fmtTimeNow(), reason });
+      refreshStats();
 
-      const list = Array.isArray(accJson.data) ? accJson.data : (accJson.data && accJson.data.accounts) || [];
-      const realAcc = list.find(a => a.account_type === 'real' || String(a.id || a.account_id || '').startsWith('CR')) || list[0];
-      if (!realAcc) throw new Error('No Real Options account found');
+      const tp = parseFloat($('tpIn').value) || 9999;
+      const sl = parseFloat($('slIn').value) || 9999;
+      const max = parseInt($('maxSnipeIn').value, 10) || 10;
+      if (armed && (pnl >= tp || pnl <= -sl || snipes >= max)) {
+        armed = false; refreshSniperBtn();
+        return note('tradeAlert', `🛑 SESSION TARGET REACHED • P/L: $${pnl.toFixed(2)}`, 'ok');
+      }
+      note('tradeAlert', net >= 0 ? `✅ SPLIT CLOSED (+$${net.toFixed(2)})` : `❌ CLOSED (-$${Math.abs(net).toFixed(2)})`, net >= 0 ? 'ok' : 'err');
+    };
 
-      const accId = realAcc.id || realAcc.account_id;
-      const otpRes = await fetch(optBase + '/accounts/' + encodeURIComponent(accId) + '/otp', { method: 'POST', headers: hdrs });
-      const otpJson = await otpRes.json();
-      if (!otpRes.ok) throw new Error('Deriv OTP auth failed');
+    posObj.closeFn = (reason = 'MANUAL') => finishDemo(+(leg1Pnl + leg2Pnl).toFixed(2), reason);
 
-      const proto = 'wss:' + '//';
-      const host = 'ws.' + 'derivws.' + 'com';
-      const wsUrl = (otpJson.data && (otpJson.data.url || otpJson.data.ws_url)) || (proto + host + '/websockets/v3?app_id=1089&otp=' + encodeURIComponent((otpJson.data && otpJson.data.otp) || ''));
-      const wsOrder = new WebSocket(wsUrl);
-
-      const legs = {
-        1: { id: null, stk: leg1Stk, pnl: 0, sold: false, banked: false },
-        2: { id: null, stk: leg2Stk, pnl: 0, sold: false, beLocked: false }
-      };
-      if (!isSplit) legs[2].sold = true;
-
-      const sellLeg = legNum => {
-        const lg = legs[legNum];
-        if (lg && lg.id && !lg.sold && wsOrder.readyState === 1) {
-          wsOrder.send(JSON.stringify({ sell: lg.id, price: 0 }));
+    const timer = setInterval(() => {
+      const pctMove = isLong ? ((spot - entry) / entry) : ((entry - spot) / entry);
+      if (!leg1Sold) leg1Pnl = +(leg1Stk * 1000 * pctMove).toFixed(2);
+      if (isSplit) leg2Pnl = +(leg2Stk * 1000 * pctMove).toFixed(2);
+      if (isSplit) {
+        const step2 = +(leg2Stk * 0.50).toFixed(2);
+        if (!leg1Sold && leg1Pnl >= +(leg1Stk * 0.50).toFixed(2)) {
+          leg1Sold = true;
+          leg1Pnl = +(leg1Stk * 0.50).toFixed(2);
+          beLocked = 0.05;
+          leg1Credited = true;
+          demoBal = +(demoBal + leg1Pnl).toFixed(2);
+          pnl = +(pnl + leg1Pnl).toFixed(2);
+          syncWallet();
+          refreshStats();
         }
-      };
-
-      activeCloseFn = () => {
-        sellLeg(1);
-        sellLeg(2);
-        if (closeBtn) closeBtn.style.display = 'none';
-      };
-
-      wsOrder.onopen = () => {
-        wsOrder.send(JSON.stringify({
-          buy: '1', subscribe: 1, price: leg1Stk, passthrough: { leg: 1 },
-          parameters: {
-            amount: leg1Stk, basis: 'stake', contract_type: contractType, currency: 'USD',
-            multiplier: 1000, symbol: 'R_10',
-            limit_order: { take_profit: +(leg1Stk * 2).toFixed(2), stop_loss: leg1Stk }
-          }
-        }));
-        if (isSplit) {
-          setTimeout(() => {
-            if (wsOrder.readyState === 1) {
-              wsOrder.send(JSON.stringify({
-                              buy: '1', subscribe: 1, price: leg2Stk, passthrough: { leg: 2 },
-               
-                parameters: {
-                  amount: leg2Stk, basis: 'stake', contract_type: contractType, currency: 'USD',
-                  multiplier: 1000, symbol: 'R_10',
-                  limit_order: { take_profit: +(leg2Stk * 2).toFixed(2), stop_loss: leg2Stk }
-                }
-              }));
-            }
-          }, 220);
+        if (leg1Sold && leg2Pnl >= step2 * 2) {
+          const newFloor = +(Math.floor(leg2Pnl / step2) * step2 - step2).toFixed(2);
+          if (newFloor > beLocked) beLocked = newFloor;
         }
-      };
+        if (!leg1Sold && leg1Pnl <= -leg1Stk && leg2Pnl <= -leg2Stk) return finishDemo(-stk, useSL ? 'SL' : 'MAX STAKE');
+        if (leg1Sold && beLocked > 0 && leg2Pnl <= beLocked) return finishDemo(+(leg1Pnl + beLocked).toFixed(2), 'STEP LOCK');
+        if (leg1Sold && leg2Pnl >= +(leg2Stk * 2).toFixed(2)) return finishDemo(+(leg1Pnl + leg2Stk * 2).toFixed(2), 'FULL TP');
+      } else {
+        if (!(beLocked > 0) && leg1Pnl >= +(leg1Stk * 0.50).toFixed(2)) beLocked = +(leg1Stk * 0.10).toFixed(2);
+        if (leg1Pnl >= tradeTP) return finishDemo(tradeTP, 'FULL TP');
+        if (beLocked > 0 && leg1Pnl <= beLocked) return finishDemo(beLocked, 'STEP LOCK');
+        if (useSL && !(beLocked > 0) && leg1Pnl <= -tradeSL) return finishDemo(-tradeSL, 'SL');
+        if (!useSL && leg1Pnl <= -stk) return finishDemo(-stk, 'MAX STAKE');
+      }
 
-      wsOrder.onmessage = e => {
-        const d = JSON.parse(e.data);
-        if (d.error) {
-          if (closeBtn) closeBtn.style.display = 'none';
-          activeCloseFn = null; wsOrder.close(); busy = false;
-          return note('tradeAlert', '❌ ' + d.error.message, 'err');
-        }
-        if (d.msg_type === 'buy') {
-          const legNum = (d.passthrough && d.passthrough.leg) || 1;
-          legs[legNum].id = d.buy.contract_id;
-          if (closeBtn) closeBtn.style.display = 'block';
-        } else if (d.msg_type === 'proposal_open_contract') {
-          const poc = d.proposal_open_contract;
-          if (!poc) return;
-          const legNum = poc.contract_id === legs[2].id ? 2 : 1;
-          const lg = legs[legNum];
-          lg.pnl = +(poc.profit || 0);
-
-                    if (!poc.is_sold) {
-            const step2 = +(leg2Stk * 0.50).toFixed(2);
-            if (isSplit && legNum === 1 && !lg.banked && lg.pnl >= +(leg1Stk * 0.50).toFixed(2)) {
-              lg.banked = true;
-              legs[2].beFloor = 0.05;
-              sellLeg(1);
-            } else if (!isSplit && !(legs[1].beFloor > 0) && lg.pnl >= +(leg1Stk * 0.50).toFixed(2)) {
-              legs[1].beFloor = +(leg1Stk * 0.10).toFixed(2);
-            }
-            if (isSplit && legNum === 2 && legs[2].beFloor > 0 && lg.pnl >= step2 * 2) {
-              const newFloor = +(Math.floor(lg.pnl / step2) * step2 - step2).toFixed(2);
-              if (newFloor > legs[2].beFloor) legs[2].beFloor = newFloor;
-            }
-            if (!isSplit && legs[1].beFloor > 0 && lg.pnl <= legs[1].beFloor) sellLeg(1);
-            if (isSplit && legNum === 2 && legs[2].beFloor > 0 && lg.pnl <= legs[2].beFloor) sellLeg(2);
-
-            const totalLive = +(legs[1].pnl + (isSplit ? legs[2].pnl : 0)).toFixed(2);
-            const tag = isSplit
-              ? (legs[1].sold ? ' • BANKED +$' + legs[1].pnl.toFixed(2) + ' | LOCK +$' + (legs[2].beFloor || 0).toFixed(2) : ' • 50/50 SPLIT')
-              : (legs[1].beFloor > 0 ? ' • LOCK +$' + legs[1].beFloor.toFixed(2) : '');
-            note('tradeAlert', labelDir + ' LIVE P/L: $' + totalLive + tag, totalLive >= 0 ? 'ok' : '')
- ; } else if (!lg.sold) {
-            lg.sold = true;
-            realBal = +(realBal + lg.pnl).toFixed(2);
-            pnl = +(pnl + lg.pnl).toFixed(2);
-            syncWallet(); refreshStats();
-
-            if (legs[1].sold && legs[2].sold) {
-              if (closeBtn) closeBtn.style.display = 'none';
-              activeCloseFn = null;
-              lastTradeClosedAt = Date.now();
-              const netTotal = +(legs[1].pnl + (isSplit ? legs[2].pnl : 0)).toFixed(2);
-              addLog(`REAL R_10 ${labelDir} SPLIT`, netTotal);
-              wsOrder.close(); busy = false;
-
-              const tp = parseFloat($('tpIn').value) || 9999;
-              const sl = parseFloat($('slIn').value) || 9999;
-              const max = parseInt($('maxSnipeIn').value, 10) || 10;
-              if (armed && (pnl >= tp || pnl <= -sl || snipes >= max)) {
-                armed = false; refreshSniperBtn();
-                return note('tradeAlert', `🛑 SESSION TARGET REACHED • P/L: ${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`, pnl >= 0 ? 'ok' : 'err');
-              }
-              note('tradeAlert', netTotal >= 0 ? `✅ SPLIT CLOSED (+$${netTotal.toFixed(2)})` : `❌ SPLIT SL (-$${Math.abs(netTotal).toFixed(2)})`, netTotal >= 0 ? 'ok' : 'err');
-            }
-          }
-        }
-      };
-      wsOrder.onerror = () => {
-        if (closeBtn) closeBtn.style.display = 'none';
-        activeCloseFn = null; busy = false;
-        note('tradeAlert', '❌ Order WebSocket error', 'err');
-      };
-    } catch (err) {
-      if (closeBtn) closeBtn.style.display = 'none';
-      activeCloseFn = null; busy = false;
-      note('tradeAlert', '❌ ' + err.message, 'err');
-    }
-    return;
+      const totalLive = +(leg1Pnl + leg2Pnl).toFixed(2);
+      posObj.livePnl = totalLive;
+      posObj.statusTag = isSplit
+        ? (leg1Sold ? 'BANKED +$' + leg1Pnl.toFixed(2) + ' | LOCK +$' + beLocked.toFixed(2) : '50/50 SPLIT' + (useSL ? '' : ' • NO SL'))
+        : (beLocked > 0 ? 'LOCK +$' + beLocked.toFixed(2) : (useSL ? 'OPEN' : 'NO SL'));
+      renderActivePositions();
+      note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} @ ${entry.toFixed(2)} | P/L: $${totalLive} (${posObj.statusTag})`, totalLive >= 0 ? 'ok' : '');
+    }, 400);
   }
 
-  busy = true;
-  const entry = spot;
-  if (auto) { snipes++; refreshSniperBtn(); }
-  if (closeBtn) closeBtn.style.display = 'block';
-
-  const isSplit = stk >= 2;
-  const leg1Stk = isSplit ? +(stk / 2).toFixed(2) : stk;
-  const leg2Stk = isSplit ? +(stk - leg1Stk).toFixed(2) : 0;
-    let leg1Sold = false, leg1Pnl = 0, leg2Pnl = 0, beLocked = false, leg1Credited = false;
-
-  const finishDemo = (net, reason = 'TP/SL') => {
-    clearInterval(timer);
-    if (closeBtn) closeBtn.style.display = 'none';
-    activeCloseFn = null;
-    lastTradeClosedAt = Date.now();
-    const remNet = +(net - (leg1Credited ? leg1Pnl : 0)).toFixed(2);
-    demoBal = +(demoBal + remNet).toFixed(2);
-    pnl = +(pnl + remNet).toFixed(2);
-    syncWallet()
-     ;
-    addLog(`DEMO R_10 ${labelDir} SPLIT`, net);
-    refreshStats();
-    busy = false;
-
-    const tp = parseFloat($('tpIn').value) || 9999;
-    const sl = parseFloat($('slIn').value) || 9999;
-    const max = parseInt($('maxSnipeIn').value, 10) || 10;
-    if (armed && (pnl >= tp || pnl <= -sl || snipes >= max)) {
-      armed = false; refreshSniperBtn();
-      return note('tradeAlert', `🛑 SESSION TARGET REACHED • P/L: ${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`, pnl >= 0 ? 'ok' : 'err');
-    }
-    note('tradeAlert', net >= 0 ? `✅ SPLIT CLOSED (+$${net.toFixed(2)})` : `❌ SPLIT SL (-$${Math.abs(net).toFixed(2)})`, net >= 0 ? 'ok' : 'err');
-  };
-
-  activeCloseFn = () => finishDemo(+(leg1Pnl + leg2Pnl).toFixed(2), 'MANUAL');
-
-  const timer = setInterval(() => {
-    const pctMove = isLong ? ((spot - entry) / entry) : ((entry - spot) / entry);
-    if (!leg1Sold) leg1Pnl = +(leg1Stk * 1000 * pctMove).toFixed(2);
-    if (isSplit) leg2Pnl = +(leg2Stk * 1000 * pctMove).toFixed(2);
-    if (isSplit) {
-      const step2 = +(leg2Stk * 0.50).toFixed(2);
- 
-              if (!leg1Sold && leg1Pnl >= +(leg1Stk * 0.50).toFixed(2)) {
-        leg1Sold = true;
-        leg1Pnl = +(leg1Stk * 0.50).toFixed(2);
-        beLocked = 0.05;
-        leg1Credited = true;
-        demoBal = +(demoBal + leg1Pnl).toFixed(2);
-        pnl = +(pnl + leg1Pnl).toFixed(2);
-        syncWallet();
-        refreshStats();
-       
-              }
-        
-      if (leg1Sold && leg2Pnl >= step2 * 2) {
-        const newFloor = +(Math.floor(leg2Pnl / step2) * step2 - step2).toFixed(2);
-        if (newFloor > beLocked) beLocked = newFloor;
-      }
-      if (!leg1Sold && leg1Pnl <= -leg1Stk && leg2Pnl <= -leg2Stk) return finishDemo(-stk, 'TP/SL');
-      if (leg1Sold && beLocked > 0 && leg2Pnl <= beLocked) return finishDemo(+(leg1Pnl + beLocked).toFixed(2), 'BE');
-      if (leg1Sold && leg2Pnl >= +(leg2Stk * 2).toFixed(2)) return finishDemo(+(leg1Pnl + leg2Stk * 2).toFixed(2), 'TP/SL');
-    } else {
-      if (!(beLocked > 0) && leg1Pnl >= +(leg1Stk * 0.50).toFixed(2)) beLocked = +(leg1Stk * 0.10).toFixed(2);
-      if (leg1Pnl >= tradeTP) return finishDemo(tradeTP, 'TP/SL');
-      if (beLocked > 0 && leg1Pnl <= beLocked) return finishDemo(beLocked, 'BE');
-      if (!(beLocked > 0) && leg1Pnl <= -tradeSL) return finishDemo(-tradeSL, 'TP/SL');
-    }
-
-    const totalLive = +(leg1Pnl + leg2Pnl).toFixed(2);
-    const tag = isSplit
-      ? (leg1Sold ? ' • BANKED +$' + leg1Pnl.toFixed(2) + ' | LOCK +$' + beLocked.toFixed(2) : ' • 50/50 SPLIT')
-      : (beLocked > 0 ? ' • LOCK +$' + beLocked.toFixed(2) : '');
-    note('tradeAlert', labelDir + ' @ ' + entry.toFixed(2) + ' | P/L: $' + totalLive + tag, totalLive >= 0 ? 'ok' : '');
-  }, 400)
- 
-}
-
-// True Wilder's RSI-7
+  // True Wilder's RSI-7
 function getRsi(values, period = 7) {
   if (!values || values.length < period + 1) return 50;
   let gains = 0, losses = 0;
@@ -1015,10 +1088,13 @@ function evaluateStrategy(ema20, rsi) {
 }
 
 let reconnectTimer = null;
-   
+     let pingTimer = null;
+ 
 
 function connectRealDeriv() {
   if (reconnectTimer) clearTimeout(reconnectTimer);
+     if (pingTimer) clearInterval(pingTimer);
+ 
   if (liveSocket) { try { liveSocket.close(); } catch (_) {} }
   $('sigTxt').textContent = '📡 CONNECTING DERIV R_10...';
   try {
@@ -1043,6 +1119,8 @@ function connectRealDeriv() {
         style: 'candles',
         subscribe: 1
       }));
+             pingTimer = setInterval(() => { if (liveSocket && liveSocket.readyState === 1) liveSocket.send(JSON.stringify({ ping: 1 })); }, 15000);
+ 
     };
     liveSocket.onmessage = e => {
       const d = JSON.parse(e.data);
@@ -1087,7 +1165,7 @@ function connectRealDeriv() {
       liveSocket.onclose = ev => {
         isRealFeed = false;
         $('sigTxt').textContent = '⚠️ CLOSED (' + ev.code + ') • RETRYING...';
-        reconnectTimer = setTimeout(connectRealDeriv, 4000);
+        reconnectTimer = setTimeout(connectRealDeriv, 500);
       };
     } catch (err) {
       isRealFeed = false;
@@ -1100,6 +1178,8 @@ function connectRealDeriv() {
 window.addEventListener('DOMContentLoaded', () => {
  
   const ses = localStorage.getItem(SES_KEY), db = getDB();
+     renderTradeHistory();
+ 
   if (ses && db[ses]) enterTerminal(db[ses]);
   const oaAcct = localStorage.getItem('wt_oauth_acct'), oaTok = localStorage.getItem('wt_oauth_tok');
   if (oaAcct && oaTok) {
@@ -1140,6 +1220,9 @@ setTimeout(refreshLiveBalance, 1500);
 
 
 
+
+
+ 
 
 
  
