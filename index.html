@@ -619,14 +619,34 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
     }).join('');
   }
 
-  function renderActivePositions() {
+    function renderActivePositions() {
     const box = $('activePosBox');
     const closeBtn = $('closeTradeBtn');
     busy = activeTrades.length > 0;
     if (closeBtn) closeBtn.style.display = activeTrades.length > 0 ? 'block' : 'none';
     if (!box) return;
     if (!activeTrades.length) { box.innerHTML = ''; return; }
-    box.innerHTML = activeTrades.map(t => {
+
+    const totalFloat = activeTrades.reduce((s, t) => s + (t.livePnl || 0), 0);
+    const totalMargin = activeTrades.reduce((s, t) => s + (t.stk || 0), 0);
+    const freeBal = acct === 'DEMO' ? demoBal : realBal;
+    const equity = freeBal + totalMargin + totalFloat;
+    const fCol = totalFloat >= 0 ? '#10b981' : '#ef4444';
+    const fSign = totalFloat >= 0 ? '+' : '';
+
+    const headerHtml = `<div style="background:#0b1120;border:1px solid ${fCol};border-radius:9px;padding:8px 10px;margin-top:6px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+        <span style="font-size:11px;font-weight:800;color:#94a3b8;">📊 POSITIONS (${activeTrades.length}) • TOTAL FLOATING</span>
+        <strong style="font-size:14px;color:${fCol};">${fSign}$${totalFloat.toFixed(2)}</strong>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;border-top:1px solid #1e293b;padding-top:5px;">
+        <span>Balance: <strong style="color:#e2e8f0;">$${freeBal.toFixed(2)}</strong></span>
+        <span>Staked: <strong style="color:#f59e0b;">$${totalMargin.toFixed(2)}</strong></span>
+        <span>Equity: <strong style="color:${fCol};">$${equity.toFixed(2)}</strong></span>
+      </div>
+    </div>`;
+
+    const rowsHtml = activeTrades.map(t => {
       const col = t.livePnl >= 0 ? '#10b981' : '#ef4444';
       const sign = t.livePnl >= 0 ? '+' : '';
       return `<div style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:7px 9px;margin-top:5px;font-size:11px;">
@@ -640,7 +660,10 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
         </div>
       </div>`;
     }).join('');
-  }
+
+    box.innerHTML = headerHtml + rowsHtml;
+ 
+ }
 
   function closeTradeById(id) {
     const t = activeTrades.find(x => x.id === id);
@@ -651,7 +674,7 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
     [...activeTrades].forEach(t => { if (typeof t.closeFn === 'function') t.closeFn('MANUAL'); });
   }
 
-  async function execTrade(dir, auto = false) {
+   async function execTrade(dir, auto = false) {
     if (!spot || !isRealFeed) return;
     if (auto && activeTrades.length > 0) return;
     const stk = parseFloat($('stakeIn').value);
@@ -666,6 +689,7 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
     const labelDir = isLong ? 'MULT UP' : 'MULT DOWN';
     const tradeTP = +(stk * 2).toFixed(2);
     const tradeSL = +stk.toFixed(2);
+    const stepAmt = +(stk * 0.50).toFixed(2);
     const tradeId = 'tr_' + Date.now() + '_' + Math.floor(Math.random() * 999);
     const openedAt = fmtTimeNow();
     const useSL = slEnabled;
@@ -681,15 +705,12 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       }
       if (auto) { snipes++; refreshSniperBtn(); }
 
-      const isSplit = stk >= 2;
-      const leg1Stk = isSplit ? +(stk / 2).toFixed(2) : stk;
-      const leg2Stk = isSplit ? +(stk - leg1Stk).toFixed(2) : 0;
-      const posObj = { id: tradeId, dir: labelDir, mode: 'REAL', stk, entry: spot, openedAt, livePnl: 0, statusTag: isSplit ? '50/50 SPLIT' : 'OPEN', closeFn: null };
+      const posObj = { id: tradeId, dir: labelDir, mode: 'REAL', stk, entry: spot, openedAt, livePnl: 0, statusTag: useSL ? 'OPEN' : 'NO SL', closeFn: null };
       activeTrades.push(posObj);
       renderActivePositions();
       realBal = +(realBal - stk).toFixed(2);
       syncWallet();
- 
+
       try {
         const optBase = ['https://', 'api.', 'derivws.', 'com/trading/v1/options/ws/deriv'].join('');
         const hdrs = { 'Authorization': 'Bearer ' + apiTok, 'Content-Type': 'application/json' };
@@ -708,37 +729,24 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
 
         const wsUrl = (otpJson.data && (otpJson.data.url || otpJson.data.ws_url)) || otpJson.url;
         const wsOrder = new WebSocket(wsUrl);
-        const legs = { 1: { id: null, pnl: 0, sold: false, banked: false, beFloor: 0 }, 2: { id: null, pnl: 0, sold: !isSplit, banked: false, beFloor: 0 } };
-        let exitReason = 'TP/SL';
+        let contractId = null, sold = false, beFloor = 0, exitReason = 'TP/SL';
 
-        const sellLeg = (n) => {
-          if (legs[n].id && !legs[n].sold && wsOrder.readyState === 1) {
-            wsOrder.send(JSON.stringify({ sell: legs[n].id, price: 0 }));
+        const sellContract = () => {
+          if (contractId && !sold && wsOrder.readyState === 1) {
+            wsOrder.send(JSON.stringify({ sell: contractId, price: 0 }));
           }
         };
 
-        posObj.closeFn = (reason = 'MANUAL') => { exitReason = reason; sellLeg(1); sellLeg(2); };
+        posObj.closeFn = (reason = 'MANUAL') => { exitReason = reason; sellContract(); };
 
-        const lim1 = { take_profit: +(leg1Stk * 2).toFixed(2) };
-        if (useSL) lim1.stop_loss = leg1Stk;
-        const lim2 = { take_profit: +(leg2Stk * 2).toFixed(2) };
-        if (useSL) lim2.stop_loss = leg2Stk;
+        const lim = { take_profit: tradeTP };
+        if (useSL) lim.stop_loss = tradeSL;
 
         wsOrder.onopen = () => {
           wsOrder.send(JSON.stringify({
-            buy: '1', subscribe: 1, price: leg1Stk, passthrough: { leg: 1 },
-            parameters: { amount: leg1Stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: 1000, symbol: 'R_10', limit_order: lim1 }
+            buy: '1', subscribe: 1, price: stk,
+            parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: 1000, symbol: 'R_10', limit_order: lim }
           }));
-          if (isSplit) {
-            setTimeout(() => {
-              if (wsOrder.readyState === 1) {
-                wsOrder.send(JSON.stringify({
-                  buy: '1', subscribe: 1, price: leg2Stk, passthrough: { leg: 2 },
-                  parameters: { amount: leg2Stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: 1000, symbol: 'R_10', limit_order: lim2 }
-                }));
-              }
-            }, 220);
-          }
         };
 
         wsOrder.onmessage = e => {
@@ -746,112 +754,90 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
           if (d.error) {
             activeTrades = activeTrades.filter(x => x.id !== tradeId);
             renderActivePositions();
+            realBal = +(realBal + stk).toFixed(2);
+            syncWallet();
             wsOrder.close();
-                     realBal = +(realBal + stk).toFixed(2);
-          syncWallet();
- 
             return note('tradeAlert', '❌ ' + d.error.message, 'err');
           }
           if (d.msg_type === 'buy') {
-            const legNum = (d.passthrough && d.passthrough.leg) || 1;
-            legs[legNum].id = d.buy.contract_id;
+            contractId = d.buy.contract_id;
           } else if (d.msg_type === 'proposal_open_contract') {
             const poc = d.proposal_open_contract;
             if (!poc) return;
-            const legNum = poc.contract_id === legs[2].id ? 2 : 1;
-            const lg = legs[legNum];
-            lg.pnl = +(poc.profit || 0);
+            const livePnl = +(poc.profit || 0);
 
             if (!poc.is_sold) {
-              const step2 = +(leg2Stk * 0.50).toFixed(2);
-              if (isSplit && legNum === 1 && !lg.banked && lg.pnl >= +(leg1Stk * 0.50).toFixed(2)) {
-                lg.banked = true;
-                legs[2].beFloor = 0.05;
-                sellLeg(1);
-              } else if (!isSplit && !(legs[1].beFloor > 0) && lg.pnl >= +(leg1Stk * 0.50).toFixed(2)) {
-                legs[1].beFloor = +(leg1Stk * 0.10).toFixed(2);
+              if (!(beFloor > 0) && livePnl >= stepAmt) beFloor = +(stk * 0.05).toFixed(2);
+              if (beFloor > 0 && livePnl >= stepAmt * 2) {
+                const newFloor = +(Math.floor(livePnl / stepAmt) * stepAmt - stepAmt).toFixed(2);
+                if (newFloor > beFloor) beFloor = newFloor;
               }
-              if (isSplit && legNum === 2 && legs[2].beFloor > 0 && lg.pnl >= step2 * 2) {
-                const newFloor = +(Math.floor(lg.pnl / step2) * step2 - step2).toFixed(2);
-                if (newFloor > legs[2].beFloor) legs[2].beFloor = newFloor;
-              }
-              if (!isSplit && legs[1].beFloor > 0 && lg.pnl <= legs[1].beFloor) { exitReason = 'LOCK'; sellLeg(1); }
-              if (isSplit && legNum === 2 && legs[2].beFloor > 0 && lg.pnl <= legs[2].beFloor) { exitReason = 'LOCK'; sellLeg(2); }
+              if (beFloor > 0 && livePnl <= beFloor) { exitReason = 'STEP LOCK'; sellContract(); }
 
-              const totalLive = +(legs[1].pnl + (isSplit ? legs[2].pnl : 0)).toFixed(2);
-              posObj.livePnl = totalLive;
-                            posObj.statusTag = isSplit
-                ? (legs[1].sold ? 'BANKED +$' + legs[1].pnl.toFixed(2) + ' | LOCK +$' + (legs[2].beFloor || 0).toFixed(2) : '50/50 SPLIT' + (useSL ? '' : ' • NO SL'))
-                : (legs[1].beFloor > 0 ? 'LOCK +$' + legs[1].beFloor.toFixed(2) : (useSL ? 'OPEN' : 'NO SL'));
+              posObj.livePnl = livePnl;
+              posObj.statusTag = beFloor > 0 ? 'LOCK +$' + beFloor.toFixed(2) : (useSL ? 'OPEN' : 'NO SL');
               renderActivePositions();
-              note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} LIVE P/L: $${totalLive} (${posObj.statusTag})`, totalLive >= 0 ? 'ok' : '');
-            } else if (!lg.sold) {
-              lg.sold = true;
-                           const legStakePaid = legNum === 1 ? leg1Stk : leg2Stk;
-              realBal = +(realBal + legStakePaid + lg.pnl).toFixed(2);
-             
-              pnl = +(pnl + lg.pnl).toFixed(2);
+              note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} LIVE P/L: $${livePnl.toFixed(2)} (${posObj.statusTag})`, livePnl >= 0 ? 'ok' : '');
+            } else if (!sold) {
+              sold = true;
+              realBal = +(realBal + stk + livePnl).toFixed(2);
+              pnl = +(pnl + livePnl).toFixed(2);
               syncWallet(); refreshStats();
 
-              if (legs[1].sold && legs[2].sold) {
-                activeTrades = activeTrades.filter(x => x.id !== tradeId);
-                renderActivePositions();
-                lastTradeClosedAt = Date.now();
-                const netTotal = +(legs[1].pnl + (isSplit ? legs[2].pnl : 0)).toFixed(2);
-                addLog(`REAL R_10 ${labelDir} SPLIT`, netTotal);
-                saveTradeHistory({ dir: labelDir, mode: 'REAL', stk, net: netTotal, openedAt, closedAt: fmtTimeNow(), reason: exitReason });
-                wsOrder.close();
+              activeTrades = activeTrades.filter(x => x.id !== tradeId);
+              renderActivePositions();
+              lastTradeClosedAt = Date.now();
+              addLog(`REAL R_10 ${labelDir}`, livePnl);
+              saveTradeHistory({ dir: labelDir, mode: 'REAL', stk, net: livePnl, openedAt, closedAt: fmtTimeNow(), reason: exitReason });
+              wsOrder.close();
 
-                const tp = parseFloat($('tpIn').value) || 9999;
-                const sl = parseFloat($('slIn').value) || 9999;
-                const max = parseInt($('maxSnipeIn').value, 10) || 10;
-                if (armed && (pnl >= tp || pnl <= -sl || snipes >= max)) {
-                  armed = false; refreshSniperBtn();
-                  return note('tradeAlert', `🛑 SESSION TARGET REACHED • P/L: $${pnl.toFixed(2)}`, 'ok');
-                }
-                note('tradeAlert', netTotal >= 0 ? `✅ SPLIT CLOSED (+$${netTotal.toFixed(2)})` : `❌ CLOSED (-$${Math.abs(netTotal).toFixed(2)})`, netTotal >= 0 ? 'ok' : 'err');
+              const tp = parseFloat($('tpIn').value) || 9999;
+              const sl = parseFloat($('slIn').value) || 9999;
+              const max = parseInt($('maxSnipeIn').value, 10) || 10;
+              if (armed && (pnl >= tp || pnl <= -sl || snipes >= max)) {
+                armed = false; refreshSniperBtn();
+                return note('tradeAlert', `🛑 SESSION TARGET REACHED • P/L: $${pnl.toFixed(2)}`, 'ok');
               }
+              note('tradeAlert', livePnl >= 0 ? `✅ CLOSED (+$${livePnl.toFixed(2)})` : `❌ CLOSED (-$${Math.abs(livePnl).toFixed(2)})`, livePnl >= 0 ? 'ok' : 'err');
             }
           }
         };
-        wsOrder.onerror = () => { activeTrades = activeTrades.filter(x => x.id !== tradeId); renderActivePositions(); note('tradeAlert', '❌ Order WebSocket error', 'err'); };
+        wsOrder.onerror = () => {
+          activeTrades = activeTrades.filter(x => x.id !== tradeId);
+          renderActivePositions();
+          realBal = +(realBal + stk).toFixed(2);
+          syncWallet();
+          note('tradeAlert', '❌ Order WebSocket error', 'err');
+        };
       } catch (err) {
         activeTrades = activeTrades.filter(x => x.id !== tradeId);
         renderActivePositions();
-             realBal = +(realBal + stk).toFixed(2);
-      syncWallet();
-       
+        realBal = +(realBal + stk).toFixed(2);
+        syncWallet();
         note('tradeAlert', '❌ ' + err.message, 'err');
       }
       return;
     }
 
-    // DEMO MODE (Multi-Position + Optional SL + Instant Leg 1 Credit)
+    // DEMO MODE (Single Unified Contract + Step-Trailing Lock + Immediate Stake Deduction)
     const entry = spot;
     if (auto) { snipes++; refreshSniperBtn(); }
-    const isSplit = stk >= 2;
-    const leg1Stk = isSplit ? +(stk / 2).toFixed(2) : stk;
-    const leg2Stk = isSplit ? +(stk - leg1Stk).toFixed(2) : 0;
-    let leg1Sold = false, leg1Pnl = 0, leg2Pnl = 0, beLocked = false, leg1Credited = false;
-       demoBal = +(demoBal - stk).toFixed(2);
-    syncWallet();
-   
-    const posObj = { id: tradeId, dir: labelDir, mode: 'DEMO', stk, entry, openedAt, livePnl: 0, statusTag: isSplit ? '50/50 SPLIT' : 'OPEN', closeFn: null };
+    let livePnl = 0, beLocked = 0;
+    const posObj = { id: tradeId, dir: labelDir, mode: 'DEMO', stk, entry, openedAt, livePnl: 0, statusTag: useSL ? 'OPEN' : 'NO SL', closeFn: null };
     activeTrades.push(posObj);
     renderActivePositions();
+    demoBal = +(demoBal - stk).toFixed(2);
+    syncWallet();
 
     const finishDemo = (net, reason = 'TP/SL') => {
       clearInterval(timer);
       activeTrades = activeTrades.filter(x => x.id !== tradeId);
       renderActivePositions();
       lastTradeClosedAt = Date.now();
-            const remPrincipal = +(stk - (leg1Credited ? leg1Stk : 0)).toFixed(2);
-      const remNet = +(net - (leg1Credited ? leg1Pnl : 0)).toFixed(2);
-      demoBal = +(demoBal + remPrincipal + remNet).toFixed(2);
-     
-      pnl = +(pnl + remNet).toFixed(2);
+      demoBal = +(demoBal + stk + net).toFixed(2);
+      pnl = +(pnl + net).toFixed(2);
       syncWallet();
-      addLog(`DEMO R_10 ${labelDir} SPLIT`, net);
+      addLog(`DEMO R_10 ${labelDir}`, net);
       saveTradeHistory({ dir: labelDir, mode: 'DEMO', stk, net, openedAt, closedAt: fmtTimeNow(), reason });
       refreshStats();
 
@@ -862,53 +848,32 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
         armed = false; refreshSniperBtn();
         return note('tradeAlert', `🛑 SESSION TARGET REACHED • P/L: $${pnl.toFixed(2)}`, 'ok');
       }
-      note('tradeAlert', net >= 0 ? `✅ SPLIT CLOSED (+$${net.toFixed(2)})` : `❌ CLOSED (-$${Math.abs(net).toFixed(2)})`, net >= 0 ? 'ok' : 'err');
+      note('tradeAlert', net >= 0 ? `✅ CLOSED (+$${net.toFixed(2)})` : `❌ CLOSED (-$${Math.abs(net).toFixed(2)})`, net >= 0 ? 'ok' : 'err');
     };
 
-    posObj.closeFn = (reason = 'MANUAL') => finishDemo(+(leg1Pnl + leg2Pnl).toFixed(2), reason);
+    posObj.closeFn = (reason = 'MANUAL') => finishDemo(livePnl, reason);
 
     const timer = setInterval(() => {
       const pctMove = isLong ? ((spot - entry) / entry) : ((entry - spot) / entry);
-      if (!leg1Sold) leg1Pnl = +(leg1Stk * 1000 * pctMove).toFixed(2);
-      if (isSplit) leg2Pnl = +(leg2Stk * 1000 * pctMove).toFixed(2);
-      if (isSplit) {
-        const step2 = +(leg2Stk * 0.50).toFixed(2);
-        if (!leg1Sold && leg1Pnl >= +(leg1Stk * 0.50).toFixed(2)) {
-          leg1Sold = true;
-          leg1Pnl = +(leg1Stk * 0.50).toFixed(2);
-          beLocked = 0.05;
-          leg1Credited = true;
-                    demoBal = +(demoBal + leg1Stk + leg1Pnl).toFixed(2);
- 
-          pnl = +(pnl + leg1Pnl).toFixed(2);
-          syncWallet();
-          refreshStats();
-        }
-        if (leg1Sold && leg2Pnl >= step2 * 2) {
-          const newFloor = +(Math.floor(leg2Pnl / step2) * step2 - step2).toFixed(2);
-          if (newFloor > beLocked) beLocked = newFloor;
-        }
-        if (!leg1Sold && leg1Pnl <= -leg1Stk && leg2Pnl <= -leg2Stk) return finishDemo(-stk, useSL ? 'SL' : 'MAX STAKE');
-        if (leg1Sold && beLocked > 0 && leg2Pnl <= beLocked) return finishDemo(+(leg1Pnl + beLocked).toFixed(2), 'STEP LOCK');
-        if (leg1Sold && leg2Pnl >= +(leg2Stk * 2).toFixed(2)) return finishDemo(+(leg1Pnl + leg2Stk * 2).toFixed(2), 'FULL TP');
-      } else {
-        if (!(beLocked > 0) && leg1Pnl >= +(leg1Stk * 0.50).toFixed(2)) beLocked = +(leg1Stk * 0.10).toFixed(2);
-        if (leg1Pnl >= tradeTP) return finishDemo(tradeTP, 'FULL TP');
-        if (beLocked > 0 && leg1Pnl <= beLocked) return finishDemo(beLocked, 'STEP LOCK');
-        if (useSL && !(beLocked > 0) && leg1Pnl <= -tradeSL) return finishDemo(-tradeSL, 'SL');
-        if (!useSL && leg1Pnl <= -stk) return finishDemo(-stk, 'MAX STAKE');
+      livePnl = +(stk * 1000 * pctMove).toFixed(2);
+
+      if (!(beLocked > 0) && livePnl >= stepAmt) beLocked = +(stk * 0.05).toFixed(2);
+      if (beLocked > 0 && livePnl >= stepAmt * 2) {
+        const newFloor = +(Math.floor(livePnl / stepAmt) * stepAmt - stepAmt).toFixed(2);
+        if (newFloor > beLocked) beLocked = newFloor;
       }
 
-      const totalLive = +(leg1Pnl + leg2Pnl).toFixed(2);
-      posObj.livePnl = totalLive;
-      posObj.statusTag = isSplit
-        ? (leg1Sold ? 'BANKED +$' + leg1Pnl.toFixed(2) + ' | LOCK +$' + beLocked.toFixed(2) : '50/50 SPLIT' + (useSL ? '' : ' • NO SL'))
-        : (beLocked > 0 ? 'LOCK +$' + beLocked.toFixed(2) : (useSL ? 'OPEN' : 'NO SL'));
-      renderActivePositions();
-      note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} @ ${entry.toFixed(2)} | P/L: $${totalLive} (${posObj.statusTag})`, totalLive >= 0 ? 'ok' : '');
-    }, 400);
-  }
+      if (livePnl >= tradeTP) return finishDemo(tradeTP, 'FULL TP');
+      if (beLocked > 0 && livePnl <= beLocked) return finishDemo(beLocked, 'STEP LOCK');
+      if (useSL && !(beLocked > 0) && livePnl <= -tradeSL) return finishDemo(-tradeSL, 'SL');
+      if (!useSL && livePnl <= -stk) return finishDemo(-stk, 'MAX STAKE');
 
+      posObj.livePnl = livePnl;
+      posObj.statusTag = beLocked > 0 ? 'LOCK +$' + beLocked.toFixed(2) : (useSL ? 'OPEN' : 'NO SL');
+      renderActivePositions();
+      note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} @ ${entry.toFixed(2)} | P/L: $${livePnl.toFixed(2)} (${posObj.statusTag})`, livePnl >= 0 ? 'ok' : '');
+    }, 400);
+ }
   // True Wilder's RSI-7
 function getRsi(values, period = 7) {
   if (!values || values.length < period + 1) return 50;
@@ -1242,3 +1207,4 @@ setTimeout(refreshLiveBalance, 1500);
 
 
  
+
