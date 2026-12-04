@@ -1082,11 +1082,11 @@ function evaluateStrategy(ema20, rsi) {
     if (liveSocket) { try { liveSocket.close(); } catch (_) {} }
     $('sigTxt').textContent = '📡 CONNECTING DERIV R_10...';
     try {
-      const feedUrls = [
-        'wss://' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options/ws/public?app_id=1089',
-        WS_HOSTS[0],
-        WS_HOSTS[1]
+            const feedUrls = [
+        WS_HOSTS[1],
+        WS_HOSTS[0]
       ];
+     
       const wsUrl = feedUrls[wsIdx % feedUrls.length];
       wsIdx++;
       liveSocket = new WebSocket(wsUrl
