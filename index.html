@@ -826,7 +826,7 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
         realBal = +(realBal + stk).toFixed(2);
         syncWallet();
         note('tradeAlert', '❌ ' + err.message, 'err');
- }      }  return;
+    }  return;
     }
 
     // DEMO MODE (Single Unified Contract + Step-Trailing Lock + Immediate Stake Deduction)
