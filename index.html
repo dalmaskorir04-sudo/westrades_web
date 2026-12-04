@@ -759,14 +759,15 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
 
         posObj.closeFn = (reason = 'MANUAL') => { exitReason = reason; sellContract(); };
 
-        const lim = { take_profit: tradeTP };
-        if (useSL) lim.stop_loss = tradeSL;
+                const lim = { take_profit: +Math.max(0.05, tradeTP).toFixed(2) };
+        if (useSL) lim.stop_loss = +Math.min(tradeSL, stk * 0.95).toFixed(2);
 
         wsOrder.onopen = () => {
           wsOrder.send(JSON.stringify({
             buy: '1', subscribe: 1, price: stk,
-            parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: mult, symbol: 'R_10', limit_order: lim }
-          }));
+            parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: mult, underlying_symbol: 'R_10', limit_order: lim }
+          }))
+ 
         };
 
         wsOrder.onmessage = e => {
