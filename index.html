@@ -1070,24 +1070,27 @@ function evaluateStrategy(ema20, rsi) {
   }
 }
 
-let reconnectTimer = null;
-     let pingTimer = null;
-    let wsIdx = 0;
-     const WS_HOSTS = ['wss://' + ['ws', 'derivws', 'com'].join('.') + '/websockets/v3?app_id=3526gzbayeBavd3tLAfjU', 'wss://' + ['ws', 'binaryws', 'com'].join('.') + '/websockets/v3?app_id=3526gzbayeBavd3tLAfjU'];
- 
- 
- 
+  let reconnectTimer = null;
+  let pingTimer = null;
+  let wsIdx = 0;
+  const WS_HOSTS = ['wss://' + ['ws', 'derivws', 'com'].join('.') + '/websockets/v3?app_id=1089', 'wss://' + ['ws', 'binaryws', 'com'].join('.') + '/websockets/v3?app_id=1089'];
 
-function connectRealDeriv() {
-  if (reconnectTimer) clearTimeout(reconnectTimer);
-     if (pingTimer) clearInterval(pingTimer);
- 
-  if (liveSocket) { try { liveSocket.close(); } catch (_) {} }
-  $('sigTxt').textContent = '📡 CONNECTING DERIV R_10...';
-  try {
-                                    const wsUrl = WS_HOSTS[wsIdx % WS_HOSTS.length];
+  function connectRealDeriv() {
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    if (pingTimer) clearInterval(pingTimer);
+
+    if (liveSocket) { try { liveSocket.close(); } catch (_) {} }
+    $('sigTxt').textContent = '📡 CONNECTING DERIV R_10...';
+    try {
+      const feedUrls = [
+        'wss://' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options/ws/public?app_id=1089',
+        WS_HOSTS[0],
+        WS_HOSTS[1]
+      ];
+      const wsUrl = feedUrls[wsIdx % feedUrls.length];
       wsIdx++;
-      liveSocket = new WebSocket(wsUrl);
+      liveSocket = new WebSocket(wsUrl
+ );
    
    
    
