@@ -736,7 +736,7 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       realBal = +(realBal - stk).toFixed(2);
       syncWallet();
 
-                    try {
+          try {
         const optBase = 'https://' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options';
         const otpRes = await fetch(`${optBase}/accounts/${derivLoginId}/otp`, {
           method: 'POST',
@@ -826,8 +826,7 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
         realBal = +(realBal + stk).toFixed(2);
         syncWallet();
         note('tradeAlert', '❌ ' + err.message, 'err');
- }           
-             }  return;
+ }      }  return;
     }
 
     // DEMO MODE (Single Unified Contract + Step-Trailing Lock + Immediate Stake Deduction)
@@ -1086,7 +1085,8 @@ function evaluateStrategy(ema20, rsi) {
     $('sigTxt').textContent = '📡 CONNECTING DERIV R_10...';
     try {
       const optHost = ['api', 'derivws', 'com'].join('.');
-                        liveSocket = new WebSocket('wss://' + optHost + '/trading/v1/options/ws/public?app_id=' + DERIV_APP_ID);
+                              liveSocket = new WebSocket('wss://' + optHost + '/trading/v1/options/ws/public?app_id=' + DERIV_APP_ID);
+ 
      
      
  
@@ -1221,5 +1221,6 @@ setTimeout(refreshLiveBalance, 1500);
 
 
  
+
 
 
