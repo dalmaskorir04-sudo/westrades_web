@@ -737,7 +737,7 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       syncWallet();
 
              try {
-                       const wsOrder = new WebSocket(WS_HOSTS[0]);
+                       const wsOrder = new WebSocket(WS_HOSTS[1]);
               
               
         let contractId = null, sold = false, exitReason = 'TP/SL';
@@ -1186,7 +1186,7 @@ window.addEventListener('DOMContentLoaded', () => {
   function refreshLiveBalance() {
     if (!derivReady || !apiTok) return;
     try {
-      const wsBal = new WebSocket(WS_HOSTS[0]);
+      const wsBal = new WebSocket(WS_HOSTS[1]);
       wsBal.onopen = () => wsBal.send(JSON.stringify({ authorize: apiTok }));
       wsBal.onmessage = e => {
         const d = JSON.parse(e.data);
