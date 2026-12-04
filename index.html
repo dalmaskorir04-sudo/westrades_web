@@ -737,16 +737,18 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       syncWallet();
 
           try {
-        const optBase = 'https://' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options';
+                const optBase = 'https:' + '//' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options';
         const otpRes = await fetch(`${optBase}/accounts/${derivLoginId}/otp`, {
           method: 'POST',
-          headers: { 'Authorization': 'Bearer ' + apiTok, 'Content-Type': 'application/json' }
+          headers: { 'Authorization': 'Bearer ' + apiTok, 'Deriv-App-ID': DERIV_APP_ID, 'Content-Type': 'application/json' }
         });
         const otpJson = await otpRes.json();
         const otp = (otpJson.data && otpJson.data.otp) || otpJson.otp;
-        if (!otp) throw new Error((otpJson.errors && otpJson.errors[0] && otpJson.errors[0].message) || 'OTP auth failed');
+        const wsRealUrl = (otpJson.data && otpJson.data.url) || ('wss:' + '//' + ['api', 'derivws', 'com'].join('.') + `/trading/v1/options/ws/real?otp=${otp}`);
+        if (!otp && !(otpJson.data && otpJson.data.url)) throw new Error((otpJson.errors && otpJson.errors[0] && otpJson.errors[0].message) || 'OTP auth failed');
 
-        const wsOrder = new WebSocket('wss://' + ['api', 'derivws', 'com'].join('.') + `/trading/v1/options/ws/deriv/accounts/${derivLoginId}?otp=${otp}`);
+        const wsOrder = new WebSocket(wsRealUrl)
+ 
         let contractId = null, sold = false, exitReason = 'TP/SL';
 
         const sellContract = () => {
