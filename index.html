@@ -737,7 +737,8 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       syncWallet();
 
              try {
-                const wsOrder = new WebSocket('wss://://derivws.com');
+                       const wsOrder = new WebSocket(WS_HOSTS[0]);
+              
               
         let contractId = null, sold = false, exitReason = 'TP/SL';
 
@@ -1071,6 +1072,9 @@ function evaluateStrategy(ema20, rsi) {
 
 let reconnectTimer = null;
      let pingTimer = null;
+    let wsIdx = 0;
+   const WS_HOSTS = ['wss://' + ['ws', 'derivws', 'com'].join('.') + '/websockets/v3?app_id=1089', 'wss://' + ['ws', 'binaryws', 'com'].join('.') + '/websockets/v3?app_id=1089'];
+ 
  
 
 function connectRealDeriv() {
@@ -1080,9 +1084,11 @@ function connectRealDeriv() {
   if (liveSocket) { try { liveSocket.close(); } catch (_) {} }
   $('sigTxt').textContent = '📡 CONNECTING DERIV R_10...';
   try {
-                        const proto = 'wss:' + '//';
-    const host = 'api.' + 'derivws.' + 'com';
-    liveSocket = new WebSocket(proto + host + '/trading/v1/options/ws/public');
+                                    const wsUrl = WS_HOSTS[wsIdx % WS_HOSTS.length];
+      wsIdx++;
+      liveSocket = new WebSocket(wsUrl);
+   
+   
    
 
    
@@ -1173,28 +1179,30 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 
-async function refreshLiveBalance() {
-  if (!derivReady || !apiTok) return;
-  try {
-    const optBase = ['https://api', 'derivws', 'com/trading/v1/options'].join('.');
-    const r = await fetch(optBase + '/accounts', {
-            headers: { 'Authorization': 'Bearer ' + apiTok }
+  function refreshLiveBalance() {
+    if (!derivReady || !apiTok) return;
+    try {
+      const wsBal = new WebSocket(WS_HOSTS[0]);
+      wsBal.onopen = () => wsBal.send(JSON.stringify({ authorize: apiTok }));
+      wsBal.onmessage = e => {
+        const d = JSON.parse(e.data);
+        if (d.msg_type === 'authorize' && d.authorize) {
+          derivLoginId = d.authorize.loginid || derivLoginId;
+          if (!activeTrades.some(t => t.mode === 'REAL')) {
+            realBal = +(d.authorize.balance || 0);
+            syncWallet();
+            refreshStats();
+          }
+          note('apiAlert', `✅ Linked (${derivLoginId}) • Live Balance: $${Number(d.authorize.balance || 0).toFixed(2)}`, 'ok');
+          wsBal.close();
+        } else if (d.error) {
+          wsBal.close();
+        }
+      };
+    } catch (_) {}
+ }
 
-    });
-    if (!r.ok) return;
-    const json = await r.json();
-    const list = Array.isArray(json.data) ? json.data : (json.data && json.data.accounts ? json.data.accounts : []);
-    const realAcc = list.find(a => a.account_type === 'real' || String(a.id || a.account_id || '').startsWith('CR') || String(a.id || a.account_id || '').startsWith('ROT')) || list[0];
-    if (realAcc) {
-      derivLoginId = realAcc.id || realAcc.account_id || derivLoginId;
-      realBal = +(realAcc.balance || 0);
-      syncWallet();
-      refreshStats();
-      note('apiAlert', `✅ Linked (${derivLoginId}) • Live Balance: $${realBal.toFixed(2)}`, 'ok');
-    }
-  } catch (_) {}
-}
-setInterval(refreshLiveBalance, 15000);
+ setInterval(refreshLiveBalance, 15000);
 setTimeout(refreshLiveBalance, 1500);
 </script>
 </body>
