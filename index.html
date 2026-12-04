@@ -736,25 +736,10 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       realBal = +(realBal - stk).toFixed(2);
       syncWallet();
 
-      try {
-        const optBase = ['https://', 'api.', 'derivws.', 'com/trading/v1/options/ws/deriv'].join('');
-        const hdrs = { 'Authorization': 'Bearer ' + apiTok, 'Content-Type': 'application/json' };
-        const accRes = await fetch(optBase + '/accounts', { headers: hdrs });
-        const accJson = await accRes.json();
-        if (!accRes.ok) throw new Error('Deriv account check failed');
-
-        const list = Array.isArray(accJson.data) ? accJson.data : (accJson.accounts || []);
-        const realAcc = list.find(a => a.account_type === 'real' || String(a.account_id || a.id || '').startsWith('CR'));
-        if (!realAcc) throw new Error('No Real Options account found');
-
-        const accId = realAcc.account_id || realAcc.id;
-        const otpRes = await fetch(optBase + '/accounts/' + encodeURIComponent(accId) + '/otp', { method: 'POST', headers: hdrs, body: '{}' });
-        const otpJson = await otpRes.json();
-        if (!otpRes.ok) throw new Error('Deriv OTP auth failed');
-
-        const wsUrl = (otpJson.data && (otpJson.data.url || otpJson.data.ws_url)) || otpJson.url;
-        const wsOrder = new WebSocket(wsUrl);
-        let contractId = null, sold = false, beFloor = 0, exitReason = 'TP/SL';
+             try {
+                const wsOrder = new WebSocket('wss://://derivws.com');
+              
+        let contractId = null, sold = false, exitReason = 'TP/SL';
 
         const sellContract = () => {
           if (contractId && !sold && wsOrder.readyState === 1) {
@@ -768,10 +753,7 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
         if (useSL) lim.stop_loss = tradeSL;
 
         wsOrder.onopen = () => {
-          wsOrder.send(JSON.stringify({
-            buy: '1', subscribe: 1, price: stk,
-            parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: mult, symbol: 'R_10', limit_order: lim }
-          }));
+          wsOrder.send(JSON.stringify({ authorize: apiTok }));
         };
 
         wsOrder.onmessage = e => {
@@ -784,7 +766,12 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
             wsOrder.close();
             return note('tradeAlert', '❌ ' + d.error.message, 'err');
           }
-          if (d.msg_type === 'buy') {
+          if (d.msg_type === 'authorize') {
+            wsOrder.send(JSON.stringify({
+              buy: '1', subscribe: 1, price: stk,
+              parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: mult, symbol: 'R_10', limit_order: lim }
+            }));
+          } else if (d.msg_type === 'buy') {
             contractId = d.buy.contract_id;
           } else if (d.msg_type === 'proposal_open_contract') {
             const poc = d.proposal_open_contract;
@@ -792,11 +779,8 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
             const livePnl = +(poc.profit || 0);
 
             if (!poc.is_sold) {
-              
-
               posObj.livePnl = livePnl;
-                            posObj.statusTag = useSL ? 'OPEN' : 'NO SL';
-             
+              posObj.statusTag = useSL ? 'OPEN' : 'NO SL';
               renderActivePositions();
               note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} LIVE P/L: $${livePnl.toFixed(2)} (${posObj.statusTag})`, livePnl >= 0 ? 'ok' : '');
             } else if (!sold) {
@@ -836,8 +820,8 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
         realBal = +(realBal + stk).toFixed(2);
         syncWallet();
         note('tradeAlert', '❌ ' + err.message, 'err');
-      }
-      return;
+              
+             }  return;
     }
 
     // DEMO MODE (Single Unified Contract + Step-Trailing Lock + Immediate Stake Deduction)
