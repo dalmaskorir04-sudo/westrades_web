@@ -737,92 +737,122 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       syncWallet();
 
           try {
-                const optBase = 'https:' + '//' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options';
-        const otpRes = await fetch(`${optBase}/accounts/${derivLoginId}/otp`, {
-          method: 'POST',
-          headers: { 'Authorization': 'Bearer ' + apiTok, 'Deriv-App-ID': DERIV_APP_ID, 'Content-Type': 'application/json' }
-        });
-        const otpJson = await otpRes.json();
-        const otp = (otpJson.data && otpJson.data.otp) || otpJson.otp;
-        const wsRealUrl = (otpJson.data && otpJson.data.url) || ('wss:' + '//' + ['api', 'derivws', 'com'].join('.') + `/trading/v1/options/ws/real?otp=${otp}`);
-        if (!otp && !(otpJson.data && otpJson.data.url)) throw new Error((otpJson.errors && otpJson.errors[0] && otpJson.errors[0].message) || 'OTP auth failed');
+                        const optBase = 'https:' + '//' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options';
+        let contractId = null, sold = false, opened = false, exitReason = 'TP/SL';
 
-        const wsOrder = new WebSocket(wsRealUrl)
- 
-        let contractId = null, sold = false, exitReason = 'TP/SL';
-
-        const sellContract = () => {
-          if (contractId && !sold && wsOrder.readyState === 1) {
-            wsOrder.send(JSON.stringify({ sell: contractId, price: 0 }));
-          }
-        };
-
-        posObj.closeFn = (reason = 'MANUAL') => { exitReason = reason; sellContract(); };
-
-                const lim = { take_profit: +Math.max(0.05, tradeTP).toFixed(2) };
+        const lim = { take_profit: +Math.max(0.05, tradeTP).toFixed(2) };
         if (useSL) lim.stop_loss = +Math.min(tradeSL, stk * 0.95).toFixed(2);
 
-        wsOrder.onopen = () => {
-          wsOrder.send(JSON.stringify({
-            buy: '1', subscribe: 1, price: stk,
-            parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: mult, underlying_symbol: 'R_10', limit_order: lim }
-          }))
- 
-        };
+        const openOrderSocket = async (attempt = 1) => {
+          try {
+            const otpRes = await fetch(`${optBase}/accounts/${derivLoginId}/otp`, {
+              method: 'POST',
+              headers: { 'Authorization': 'Bearer ' + apiTok, 'Deriv-App-ID': DERIV_APP_ID, 'Content-Type': 'application/json' }
+            });
+            const otpJson = await otpRes.json();
+            const otp = (otpJson.data && otpJson.data.otp) || otpJson.otp;
+            const wsRealUrl = (otpJson.data && otpJson.data.url) || ('wss:' + '//' + ['api', 'derivws', 'com'].join('.') + `/trading/v1/options/ws/real?otp=${otp}`);
+            if (!otp && !(otpJson.data && otpJson.data.url)) throw new Error((otpJson.errors && otpJson.errors[0] && otpJson.errors[0].message) || 'OTP auth failed');
 
-        wsOrder.onmessage = e => {
-          const d = JSON.parse(e.data);
-          if (d.error) {
+            const wsOrder = new WebSocket(wsRealUrl);
+            const handshakeGuard = setTimeout(() => {
+              if (!opened && wsOrder.readyState !== 1) { try { wsOrder.close(); } catch (_) {} }
+            }, 4000);
+
+            const sellContract = () => {
+              if (contractId && !sold && wsOrder.readyState === 1) {
+                wsOrder.send(JSON.stringify({ sell: contractId, price: 0 }));
+              }
+            };
+            posObj.closeFn = (reason = 'MANUAL') => { exitReason = reason; sellContract(); };
+
+            wsOrder.onopen = () => {
+              clearTimeout(handshakeGuard);
+              wsOrder.send(JSON.stringify({
+                buy: '1', subscribe: 1, price: stk,
+                parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: mult, underlying_symbol: 'R_10', limit_order: lim }
+              }));
+            };
+
+            wsOrder.onmessage = e => {
+              const d = JSON.parse(e.data);
+              if (d.error) {
+                clearTimeout(handshakeGuard);
+                activeTrades = activeTrades.filter(x => x.id !== tradeId);
+                renderActivePositions();
+                realBal = +(realBal + stk).toFixed(2);
+                syncWallet();
+                wsOrder.close();
+                return note('tradeAlert', '❌ ' + d.error.message, 'err');
+              }
+              if (d.msg_type === 'buy') {
+                opened = true;
+                contractId = d.buy.contract_id;
+              } else if (d.msg_type === 'proposal_open_contract') {
+                const poc = d.proposal_open_contract;
+                if (!poc) return;
+                const livePnl = +(poc.profit || 0);
+
+                if (!poc.is_sold) {
+                  posObj.livePnl = livePnl;
+                  posObj.statusTag = useSL ? 'OPEN' : 'NO SL';
+                  renderActivePositions();
+                  note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} LIVE P/L: $${livePnl.toFixed(2)} (${posObj.statusTag})`, livePnl >= 0 ? 'ok' : '');
+                } else if (!sold) {
+                  sold = true;
+                  realBal = +(realBal + stk + livePnl).toFixed(2);
+                  pnl = +(pnl + livePnl).toFixed(2);
+                  syncWallet(); refreshStats();
+
+                  activeTrades = activeTrades.filter(x => x.id !== tradeId);
+                  renderActivePositions();
+                  lastTradeClosedAt = Date.now();
+                  addLog(`REAL R_10 ${labelDir}`, livePnl);
+                  saveTradeHistory({ dir: labelDir, mode: 'REAL', stk, net: livePnl, openedAt, closedAt: fmtTimeNow(), reason: exitReason });
+                  wsOrder.close();
+
+                  const tp = parseFloat($('tpIn').value) || 9999;
+                  const sl = parseFloat($('slIn').value) || 9999;
+                  const max = parseInt($('maxSnipeIn').value, 10) || 10;
+                  if (armed && (pnl >= tp || pnl <= -sl || snipes >= max)) {
+                    armed = false; refreshSniperBtn();
+                    return note('tradeAlert', `🛑 SESSION TARGET REACHED • P/L: $${pnl.toFixed(2)}`, 'ok');
+                  }
+                  note('tradeAlert', livePnl >= 0 ? `✅ CLOSED (+$${livePnl.toFixed(2)})` : `❌ CLOSED (-$${Math.abs(livePnl).toFixed(2)})`, livePnl >= 0 ? 'ok' : 'err');
+                }
+              }
+            };
+
+            const retryOrFail = (msg) => {
+              clearTimeout(handshakeGuard);
+              if (!opened && attempt < 3) {
+                note('tradeAlert', `🔄 RETRYING ORDER (${attempt}/3)...`, '');
+                return setTimeout(() => openOrderSocket(attempt + 1), 600);
+              }
+              if (!opened) {
+                activeTrades = activeTrades.filter(x => x.id !== tradeId);
+                renderActivePositions();
+                realBal = +(realBal + stk).toFixed(2);
+                syncWallet();
+                note('tradeAlert', '❌ ' + msg, 'err');
+              }
+            };
+
+            wsOrder.onerror = () => retryOrFail('Order WebSocket error');
+            wsOrder.onclose = () => { if (!opened && !sold) retryOrFail('Order connection closed'); };
+          } catch (e) {
+            if (!opened && attempt < 3) {
+              note('tradeAlert', `🔄 RETRYING ORDER (${attempt}/3)...`, '');
+              return setTimeout(() => openOrderSocket(attempt + 1), 600);
+            }
             activeTrades = activeTrades.filter(x => x.id !== tradeId);
             renderActivePositions();
             realBal = +(realBal + stk).toFixed(2);
             syncWallet();
-            wsOrder.close();
-            return note('tradeAlert', '❌ ' + d.error.message, 'err');
-          }
-          if (d.msg_type === 'buy') {
-            contractId = d.buy.contract_id;
-          } else if (d.msg_type === 'proposal_open_contract') {
-            const poc = d.proposal_open_contract;
-            if (!poc) return;
-            const livePnl = +(poc.profit || 0);
-
-            if (!poc.is_sold) {
-              posObj.livePnl = livePnl;
-              posObj.statusTag = useSL ? 'OPEN' : 'NO SL';
-              renderActivePositions();
-              note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} LIVE P/L: $${livePnl.toFixed(2)} (${posObj.statusTag})`, livePnl >= 0 ? 'ok' : '');
-            } else if (!sold) {
-              sold = true;
-              realBal = +(realBal + stk + livePnl).toFixed(2);
-              pnl = +(pnl + livePnl).toFixed(2);
-              syncWallet(); refreshStats();
-
-              activeTrades = activeTrades.filter(x => x.id !== tradeId);
-              renderActivePositions();
-              lastTradeClosedAt = Date.now();
-              addLog(`REAL R_10 ${labelDir}`, livePnl);
-              saveTradeHistory({ dir: labelDir, mode: 'REAL', stk, net: livePnl, openedAt, closedAt: fmtTimeNow(), reason: exitReason });
-              wsOrder.close();
-
-              const tp = parseFloat($('tpIn').value) || 9999;
-              const sl = parseFloat($('slIn').value) || 9999;
-              const max = parseInt($('maxSnipeIn').value, 10) || 10;
-              if (armed && (pnl >= tp || pnl <= -sl || snipes >= max)) {
-                armed = false; refreshSniperBtn();
-                return note('tradeAlert', `🛑 SESSION TARGET REACHED • P/L: $${pnl.toFixed(2)}`, 'ok');
-              }
-              note('tradeAlert', livePnl >= 0 ? `✅ CLOSED (+$${livePnl.toFixed(2)})` : `❌ CLOSED (-$${Math.abs(livePnl).toFixed(2)})`, livePnl >= 0 ? 'ok' : 'err');
-            }
+            note('tradeAlert', '❌ ' + e.message, 'err');
           }
         };
-        wsOrder.onerror = () => {
-          activeTrades = activeTrades.filter(x => x.id !== tradeId);
-          renderActivePositions();
-          realBal = +(realBal + stk).toFixed(2);
-          syncWallet();
-          note('tradeAlert', '❌ Order WebSocket error', 'err');
-        };
+        await openOrderSocket(1);
       } catch (err) {
         activeTrades = activeTrades.filter(x => x.id !== tradeId);
         renderActivePositions();
@@ -1217,6 +1247,7 @@ setTimeout(refreshLiveBalance, 1500);
 
 
  
+
 
 
 
