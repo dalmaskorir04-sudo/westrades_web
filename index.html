@@ -737,8 +737,8 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       syncWallet();
 
           try {
-                        const optBase = 'https:' + '//' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options';
-        let contractId = null, sold = false, opened = false, exitReason = 'TP/SL';
+                                 const optBase = 'https:' + '//' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options';
+        let contractId = null, sold = false, opened = false, exitReason = 'TP/SL', orderPing = null;
 
         const lim = { take_profit: +Math.max(0.05, tradeTP).toFixed(2) };
         if (useSL) lim.stop_loss = +Math.min(tradeSL, stk * 0.95).toFixed(2);
@@ -768,20 +768,32 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
 
             wsOrder.onopen = () => {
               clearTimeout(handshakeGuard);
-              wsOrder.send(JSON.stringify({
-                buy: '1', subscribe: 1, price: stk,
-                parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: mult, underlying_symbol: 'R_10', limit_order: lim }
-              }));
+              if (orderPing) clearInterval(orderPing);
+              orderPing = setInterval(() => {
+                if (wsOrder.readyState === 1) wsOrder.send(JSON.stringify({ ping: 1 }));
+              }, 10000);
+
+              if (!opened) {
+                wsOrder.send(JSON.stringify({
+                  buy: '1', subscribe: 1, price: stk,
+                  parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: mult, underlying_symbol: 'R_10', limit_order: lim }
+                }));
+              } else if (contractId && !sold) {
+                wsOrder.send(JSON.stringify({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 }));
+              }
             };
 
             wsOrder.onmessage = e => {
               const d = JSON.parse(e.data);
               if (d.error) {
                 clearTimeout(handshakeGuard);
-                activeTrades = activeTrades.filter(x => x.id !== tradeId);
-                renderActivePositions();
-                realBal = +(realBal + stk).toFixed(2);
-                syncWallet();
+                if (orderPing) clearInterval(orderPing);
+                if (!opened) {
+                  activeTrades = activeTrades.filter(x => x.id !== tradeId);
+                  renderActivePositions();
+                  realBal = +(realBal + stk).toFixed(2);
+                  syncWallet();
+                }
                 wsOrder.close();
                 return note('tradeAlert', '❌ ' + d.error.message, 'err');
               }
@@ -800,9 +812,11 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
                   note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} LIVE P/L: $${livePnl.toFixed(2)} (${posObj.statusTag})`, livePnl >= 0 ? 'ok' : '');
                 } else if (!sold) {
                   sold = true;
+                  if (orderPing) clearInterval(orderPing);
                   realBal = +(realBal + stk + livePnl).toFixed(2);
                   pnl = +(pnl + livePnl).toFixed(2);
                   syncWallet(); refreshStats();
+                  if (typeof refreshLiveBalance === 'function') refreshLiveBalance();
 
                   activeTrades = activeTrades.filter(x => x.id !== tradeId);
                   renderActivePositions();
@@ -823,8 +837,12 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
               }
             };
 
-            const retryOrFail = (msg) => {
+            const handleSocketDrop = (msg) => {
               clearTimeout(handshakeGuard);
+              if (orderPing) clearInterval(orderPing);
+              if (opened && !sold && contractId) {
+                return setTimeout(() => openOrderSocket(1), 600);
+              }
               if (!opened && attempt < 3) {
                 note('tradeAlert', `🔄 RETRYING ORDER (${attempt}/3)...`, '');
                 return setTimeout(() => openOrderSocket(attempt + 1), 600);
@@ -838,9 +856,12 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
               }
             };
 
-            wsOrder.onerror = () => retryOrFail('Order WebSocket error');
-            wsOrder.onclose = () => { if (!opened && !sold) retryOrFail('Order connection closed'); };
+            wsOrder.onerror = () => handleSocketDrop('Order WebSocket error');
+            wsOrder.onclose = () => { if (!sold) handleSocketDrop('Order connection closed'); };
           } catch (e) {
+            if (opened && !sold && contractId) {
+              return setTimeout(() => openOrderSocket(1), 800);
+            }
             if (!opened && attempt < 3) {
               note('tradeAlert', `🔄 RETRYING ORDER (${attempt}/3)...`, '');
               return setTimeout(() => openOrderSocket(attempt + 1), 600);
@@ -852,8 +873,7 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
             note('tradeAlert', '❌ ' + e.message, 'err');
           }
         };
-        await openOrderSocket(1);
-      } catch (err) {
+        await openOrderSocket(1);    } catch (err) {
         activeTrades = activeTrades.filter(x => x.id !== tradeId);
         renderActivePositions();
         realBal = +(realBal + stk).toFixed(2);
@@ -1251,3 +1271,5 @@ setTimeout(refreshLiveBalance, 1500);
 
 
 
+
+ 
