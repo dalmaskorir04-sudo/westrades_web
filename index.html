@@ -1085,26 +1085,17 @@ function evaluateStrategy(ema20, rsi) {
 
     if (liveSocket) { try { liveSocket.close(); } catch (_) {} }
     $('sigTxt').textContent = '📡 CONNECTING DERIV R_10...';
-    try {
-      const optHost = ['api', 'derivws', 'com'].join('.');
-                                        liveSocket = new WebSocket('wss:' + '//' + ['westradesrelay', 'dalmaskorir04', 'workers', 'dev'].join('.'));
-     
- 
- 
-     
-     
- 
- 
-   
-   
-   
+          try {
+        const optHost = ['api', 'derivws', 'com'].join('.');
+        liveSocket = new WebSocket('wss:' + '//' + optHost + '/trading/v1/options/ws/public?app_id=' + DERIV_APP_ID);
+        const hangGuard = setTimeout(() => {
+          if (liveSocket && liveSocket.readyState !== 1) { try { liveSocket.close(); } catch (_) {} }
+        }, 4000);
 
-   
-   
-   
-   
-    liveSocket.onopen = () => {
-      isRealFeed = true;
+      liveSocket.onopen = () => {
+        clearTimeout(hangGuard);
+        isRealFeed = true
+ 
       $('sigTxt').textContent = '📡 LOADING R_10...';
       liveSocket.send(JSON.stringify({
         ticks_history: 'R_10',
