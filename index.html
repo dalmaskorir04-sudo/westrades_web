@@ -737,74 +737,103 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
       syncWallet();
 
           try {
-                                 const optBase = 'https:' + '//' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options';
-        let contractId = null, sold = false, opened = false, exitReason = 'TP/SL', orderPing = null;
-
+                                        const optBase = 'https:' + '//' + ['api', 'derivws', 'com'].join('.') + '/trading/v1/options';
         const lim = { take_profit: +Math.max(0.05, tradeTP).toFixed(2) };
         if (useSL) lim.stop_loss = +Math.min(tradeSL, stk * 0.95).toFixed(2);
 
-        const openOrderSocket = async (attempt = 1) => {
+        if (!window._realPool) {
+          window._realPool = { ws: null, connecting: null, ping: null, handlers: {}, pending: [], reqSeq: 1 };
+        }
+        const pool = window._realPool;
+
+        const ensureRealSocket = () => {
+          if (pool.ws && pool.ws.readyState === 1) return Promise.resolve(pool.ws);
+          if (pool.connecting) return pool.connecting;
+
+          pool.connecting = (async () => {
+            try {
+              const otpRes = await fetch(`${optBase}/accounts/${derivLoginId}/otp`, {
+                method: 'POST',
+                headers: { 'Authorization': 'Bearer ' + apiTok, 'Deriv-App-ID': DERIV_APP_ID, 'Content-Type': 'application/json' }
+              });
+              const otpJson = await otpRes.json();
+              const otp = (otpJson.data && otpJson.data.otp) || otpJson.otp;
+              const wsRealUrl = (otpJson.data && otpJson.data.url) || ('wss:' + '//' + ['api', 'derivws', 'com'].join('.') + `/trading/v1/options/ws/real?otp=${otp}`);
+              if (!otp && !(otpJson.data && otpJson.data.url)) throw new Error((otpJson.errors && otpJson.errors[0] && otpJson.errors[0].message) || 'OTP auth failed');
+
+              return await new Promise((resolve, reject) => {
+                const ws = new WebSocket(wsRealUrl);
+                const guard = setTimeout(() => { try { ws.close(); } catch (_) {} reject(new Error('Order connection timeout')); }, 5000);
+
+                ws.onopen = () => {
+                  clearTimeout(guard);
+                  pool.ws = ws;
+                  pool.connecting = null;
+                  if (pool.ping) clearInterval(pool.ping);
+                  pool.ping = setInterval(() => {
+                    if (pool.ws && pool.ws.readyState === 1) pool.ws.send(JSON.stringify({ ping: 1 }));
+                  }, 12000);
+
+                  Object.keys(pool.handlers).forEach(cid => {
+                    ws.send(JSON.stringify({ proposal_open_contract: 1, contract_id: Number(cid), subscribe: 1 }));
+                  });
+                  resolve(ws);
+                };
+
+                ws.onmessage = e => {
+                  const d = JSON.parse(e.data);
+                  const reqId = d.req_id || (d.echo_req && d.echo_req.req_id);
+                  if (reqId && pool.pending[reqId]) {
+                    const cb = pool.pending[reqId];
+                    delete pool.pending[reqId];
+                    return cb(d);
+                  }
+                  if (d.msg_type === 'proposal_open_contract' && d.proposal_open_contract) {
+                    const cid = String(d.proposal_open_contract.contract_id);
+                    if (pool.handlers[cid]) pool.handlers[cid](d.proposal_open_contract);
+                  }
+                };
+
+                ws.onerror = () => { clearTimeout(guard); pool.connecting = null; reject(new Error('Order WebSocket error')); };
+                ws.onclose = () => {
+                  clearTimeout(guard);
+                  if (pool.ws === ws) pool.ws = null;
+                  pool.connecting = null;
+                  if (pool.ping) clearInterval(pool.ping);
+                  if (Object.keys(pool.handlers).length > 0) {
+                    setTimeout(() => { ensureRealSocket().catch(() => {}); }, 2000);
+                  }
+                };
+              });
+            } catch (err) {
+              pool.connecting = null;
+              throw err;
+            }
+          })();
+          return pool.connecting;
+        };
+
+        let contractId = null, sold = false, exitReason = 'TP/SL';
+
+        posObj.closeFn = async (reason = 'MANUAL') => {
+          exitReason = reason;
+          if (!contractId || sold) return;
           try {
-            const otpRes = await fetch(`${optBase}/accounts/${derivLoginId}/otp`, {
-              method: 'POST',
-              headers: { 'Authorization': 'Bearer ' + apiTok, 'Deriv-App-ID': DERIV_APP_ID, 'Content-Type': 'application/json' }
-            });
-            const otpJson = await otpRes.json();
-            const otp = (otpJson.data && otpJson.data.otp) || otpJson.otp;
-            const wsRealUrl = (otpJson.data && otpJson.data.url) || ('wss:' + '//' + ['api', 'derivws', 'com'].join('.') + `/trading/v1/options/ws/real?otp=${otp}`);
-            if (!otp && !(otpJson.data && otpJson.data.url)) throw new Error((otpJson.errors && otpJson.errors[0] && otpJson.errors[0].message) || 'OTP auth failed');
+            const ws = await ensureRealSocket();
+            ws.send(JSON.stringify({ sell: contractId, price: 0 }));
+          } catch (_) {}
+        };
 
-            const wsOrder = new WebSocket(wsRealUrl);
-            const handshakeGuard = setTimeout(() => {
-              if (!opened && wsOrder.readyState !== 1) { try { wsOrder.close(); } catch (_) {} }
-            }, 4000);
+        const ws = await ensureRealSocket();
+        const reqId = ++pool.reqSeq;
 
-            const sellContract = () => {
-              if (contractId && !sold && wsOrder.readyState === 1) {
-                wsOrder.send(JSON.stringify({ sell: contractId, price: 0 }));
-              }
-            };
-            posObj.closeFn = (reason = 'MANUAL') => { exitReason = reason; sellContract(); };
-
-            wsOrder.onopen = () => {
-              clearTimeout(handshakeGuard);
-              if (orderPing) clearInterval(orderPing);
-              orderPing = setInterval(() => {
-                if (wsOrder.readyState === 1) wsOrder.send(JSON.stringify({ ping: 1 }));
-              }, 10000);
-
-              if (!opened) {
-                wsOrder.send(JSON.stringify({
-                  buy: '1', subscribe: 1, price: stk,
-                  parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: mult, underlying_symbol: 'R_10', limit_order: lim }
-                }));
-              } else if (contractId && !sold) {
-                wsOrder.send(JSON.stringify({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 }));
-              }
-            };
-
-            wsOrder.onmessage = e => {
-              const d = JSON.parse(e.data);
-              if (d.error) {
-                clearTimeout(handshakeGuard);
-                if (orderPing) clearInterval(orderPing);
-                if (!opened) {
-                  activeTrades = activeTrades.filter(x => x.id !== tradeId);
-                  renderActivePositions();
-                  realBal = +(realBal + stk).toFixed(2);
-                  syncWallet();
-                }
-                wsOrder.close();
-                return note('tradeAlert', '❌ ' + d.error.message, 'err');
-              }
-              if (d.msg_type === 'buy') {
-                opened = true;
-                contractId = d.buy.contract_id;
-              } else if (d.msg_type === 'proposal_open_contract') {
-                const poc = d.proposal_open_contract;
-                if (!poc) return;
+        await new Promise((resolve, reject) => {
+          pool.pending[reqId] = d => {
+            if (d.error) return reject(new Error(d.error.message));
+            if (d.msg_type === 'buy') {
+              contractId = d.buy.contract_id;
+              pool.handlers[String(contractId)] = poc => {
                 const livePnl = +(poc.profit || 0);
-
                 if (!poc.is_sold) {
                   posObj.livePnl = livePnl;
                   posObj.statusTag = useSL ? 'OPEN' : 'NO SL';
@@ -812,7 +841,7 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
                   note('tradeAlert', `${activeTrades.length} ACTIVE • ${labelDir} LIVE P/L: $${livePnl.toFixed(2)} (${posObj.statusTag})`, livePnl >= 0 ? 'ok' : '');
                 } else if (!sold) {
                   sold = true;
-                  if (orderPing) clearInterval(orderPing);
+                  delete pool.handlers[String(contractId)];
                   realBal = +(realBal + stk + livePnl).toFixed(2);
                   pnl = +(pnl + livePnl).toFixed(2);
                   syncWallet(); refreshStats();
@@ -823,7 +852,6 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
                   lastTradeClosedAt = Date.now();
                   addLog(`REAL R_10 ${labelDir}`, livePnl);
                   saveTradeHistory({ dir: labelDir, mode: 'REAL', stk, net: livePnl, openedAt, closedAt: fmtTimeNow(), reason: exitReason });
-                  wsOrder.close();
 
                   const tp = parseFloat($('tpIn').value) || 9999;
                   const sl = parseFloat($('slIn').value) || 9999;
@@ -834,47 +862,16 @@ $('stakeIn').oninput = () => { const s = parseFloat($('stakeIn').value) || 0; $(
                   }
                   note('tradeAlert', livePnl >= 0 ? `✅ CLOSED (+$${livePnl.toFixed(2)})` : `❌ CLOSED (-$${Math.abs(livePnl).toFixed(2)})`, livePnl >= 0 ? 'ok' : 'err');
                 }
-              }
-            };
-
-            const handleSocketDrop = (msg) => {
-              clearTimeout(handshakeGuard);
-              if (orderPing) clearInterval(orderPing);
-              if (opened && !sold && contractId) {
-                return setTimeout(() => openOrderSocket(1), 600);
-              }
-              if (!opened && attempt < 3) {
-                note('tradeAlert', `🔄 RETRYING ORDER (${attempt}/3)...`, '');
-                return setTimeout(() => openOrderSocket(attempt + 1), 600);
-              }
-              if (!opened) {
-                activeTrades = activeTrades.filter(x => x.id !== tradeId);
-                renderActivePositions();
-                realBal = +(realBal + stk).toFixed(2);
-                syncWallet();
-                note('tradeAlert', '❌ ' + msg, 'err');
-              }
-            };
-
-            wsOrder.onerror = () => handleSocketDrop('Order WebSocket error');
-            wsOrder.onclose = () => { if (!sold) handleSocketDrop('Order connection closed'); };
-          } catch (e) {
-            if (opened && !sold && contractId) {
-              return setTimeout(() => openOrderSocket(1), 800);
+              };
+              ws.send(JSON.stringify({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 }));
+              resolve();
             }
-            if (!opened && attempt < 3) {
-              note('tradeAlert', `🔄 RETRYING ORDER (${attempt}/3)...`, '');
-              return setTimeout(() => openOrderSocket(attempt + 1), 600);
-            }
-            activeTrades = activeTrades.filter(x => x.id !== tradeId);
-            renderActivePositions();
-            realBal = +(realBal + stk).toFixed(2);
-            syncWallet();
-            note('tradeAlert', '❌ ' + e.message, 'err');
-          }
-        };
-        await openOrderSocket(1);    } catch (err) {
-        activeTrades = activeTrades.filter(x => x.id !== tradeId);
+          };
+          ws.send(JSON.stringify({
+            buy: '1', price: stk, req_id: reqId,
+            parameters: { amount: stk, basis: 'stake', contract_type: contractType, currency: 'USD', multiplier: mult, underlying_symbol: 'R_10', limit_order: lim }
+          }));
+        });} catch (err) {        activeTrades = activeTrades.filter(x => x.id !== tradeId);
         renderActivePositions();
         realBal = +(realBal + stk).toFixed(2);
         syncWallet();
@@ -1273,3 +1270,4 @@ setTimeout(refreshLiveBalance, 1500);
 
 
  
+
