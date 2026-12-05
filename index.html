@@ -119,7 +119,17 @@
      
 
     </div>
-
+      <div id="rsiZoneWrap" style="margin-top:8px;background:#0b1120;border:1px solid #1f2937;border-radius:8px;padding:7px 9px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700;margin-bottom:5px;">
+          <span style="color:#10b981;">◀ MULT UP ZONE (≤32)</span>
+          <span id="rsiZoneLabel" style="color:#94a3b8;">RSI NEUTRAL (MIDDLE)</span>
+          <span style="color:#ef4444;">MULT DOWN ZONE (≥68) ▶</span>
+        </div>
+        <div style="position:relative;height:8px;border-radius:99px;background:linear-gradient(90deg,#10b981 0%,#10b981 32%,#334155 32%,#334155 68%,#ef4444 68%,#ef4444 100%);">
+          <div id="rsiPointer" style="position:absolute;top:-3px;left:50%;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid #0f172a;transform:translateX(-50%);box-shadow:0 0 8px #fff;transition:left .2s ease;"></div>
+        </div>
+      </div>
+   
     <div class="grid3" style="margin-top:8px;">
       <div class="pill"><div class="lbl" style="color:#10b981;">Take Profit</div><input id="tpIn" type="number" value="25" min="1" style="padding:3px;text-align:center;font-weight:800;color:#10b981;margin-top:2px;" /></div>
       <div class="pill"><div class="lbl" style="color:#ef4444;">Stop Loss</div><input id="slIn" type="number" value="15" min="1" style="padding:3px;text-align:center;font-weight:800;color:#ef4444;margin-top:2px;" /></div>
@@ -1063,43 +1073,63 @@ function evaluateStrategy(ema20, rsi) {
   rb.textContent = volOk ? `✅ 1M TREND READY (ATR ${avgRange.toFixed(2)})` : `⚠️ LOW VOLATILITY CHOP (ATR ${avgRange.toFixed(2)})`;
   rb.className = 'alert ' + (volOk ? 'ok' : 'err');
 
-  const curBar = bars[bars.length - 1];
-  const upTrend = spot > (ema20 + 0.45) && emaSlope > 0.08;
-  const dnTrend = spot < (ema20 - 0.45) && emaSlope < -0.08;
+        const curBar = bars[bars.length - 1];
+      const upTrend = spot > (ema20 + 0.45) && emaSlope > 0.08;
+      const dnTrend = spot < (ema20 - 0.45) && emaSlope < -0.08;
 
-  const riseReady = m15Bull && volOk && upTrend && curBar && spot > curBar.o && rsi >= 38 && rsi <= 68 && spot > prevSpot;
-  const fallReady = m15Bear && volOk && dnTrend && curBar && spot < curBar.o && rsi >= 32 && rsi <= 62 && spot < prevSpot;
+      const riseReady = m15Bull && volOk && upTrend && curBar && spot > curBar.o && rsi >= 50 && rsi <= 68;
+      const fallReady = m15Bear && volOk && dnTrend && curBar && spot < curBar.o && rsi <= 50 && rsi >= 32;
 
-  const mb = $('manualSigBox');
-  const riseBtn = document.querySelector('button[onclick*="MULTUP"]');
-  const fallBtn = document.querySelector('button[onclick*="MULTDOWN"]');
-  if (riseBtn) riseBtn.style.boxShadow = riseReady ? '0 0 16px #10b981' : 'none';
-  if (fallBtn) fallBtn.style.boxShadow = fallReady ? '0 0 16px #ef4444' : 'none';
+      const upZoneHit = m15Bull && rsi <= 32;
+      const dnZoneHit = m15Bear && rsi >= 68;
 
-  if (mb) {
-    if (riseReady) {
-      mb.textContent = `📈 SIGNAL: ENTER MULT UP (1000x) • M15+1M ALIGNED (RSI ${rsi})`;
-      mb.className = 'alert ok';
-    } else if (fallReady) {
-      mb.textContent = `📉 SIGNAL: ENTER MULT DOWN (1000x) • M15+1M ALIGNED (RSI ${rsi})`;
-      mb.className = 'alert err';
-    } else if (!volOk) {
-      mb.textContent = `⏳ WAIT • LOW VOLATILITY (ATR ${avgRange.toFixed(2)} < 0.65)`;
-      mb.className = 'alert';
-    } else if ((upTrend && !m15Bull) || (dnTrend && !m15Bear)) {
-      mb.textContent = `⏳ WAIT • M15 vs 1M CONFLICT (NO COUNTER-TREND)`;
-      mb.className = 'alert';
-    } else if (upTrend && rsi > 68) {
-      mb.textContent = `⏳ WAIT • UPTREND OVERBOUGHT (RSI ${rsi} — WAIT DIP)`;
-      mb.className = 'alert';
-    } else if (dnTrend && rsi < 32) {
-      mb.textContent = `⏳ WAIT • DOWNTREND OVERSOLD (RSI ${rsi} — WAIT BOUNCE)`;
-      mb.className = 'alert';
-    } else {
-      mb.textContent = `⏳ WAIT • SCANNING M15 + 1M (RSI ${rsi})`;
-      mb.className = 'alert';
-    }
-  }
+      const rsiPtr = $('rsiPointer'), rsiLbl = $('rsiZoneLabel');
+      if (rsiPtr) rsiPtr.style.left = Math.max(2, Math.min(98, rsi)) + '%';
+      if (rsiLbl) {
+        if (upZoneHit) { rsiLbl.textContent = `🎯 READY: MULT UP (RSI ${rsi})`; rsiLbl.style.color = '#10b981'; }
+        else if (dnZoneHit) { rsiLbl.textContent = `🎯 READY: MULT DOWN (RSI ${rsi})`; rsiLbl.style.color = '#ef4444'; }
+        else if (rsi >= 68 && m15Bull) { rsiLbl.textContent = `⚠️ OVERBOUGHT (${rsi}) — DO NOT CHASE UP`; rsiLbl.style.color = '#f59e0b'; }
+        else if (rsi <= 32 && m15Bear) { rsiLbl.textContent = `⚠️ OVERSOLD (${rsi}) — DO NOT CHASE DOWN`; rsiLbl.style.color = '#f59e0b'; }
+        else { rsiLbl.textContent = `⏳ MIDDLE ZONE (RSI ${rsi}) — WAIT`; rsiLbl.style.color = '#94a3b8'; }
+      }
+
+      const mb = $('manualSigBox');
+      const riseBtn = document.querySelector('button[onclick*="MULTUP"]');
+      const fallBtn = document.querySelector('button[onclick*="MULTDOWN"]');
+      if (riseBtn) riseBtn.style.boxShadow = (riseReady || upZoneHit) ? '0 0 16px #10b981' : 'none';
+      if (fallBtn) fallBtn.style.boxShadow = (fallReady || dnZoneHit) ? '0 0 16px #ef4444' : 'none';
+
+      if (mb) {
+        if (upZoneHit) {
+          mb.textContent = `🎯 ZONE SPOT: READY FOR MULT UP • M15 UP + RSI OVERSOLD (${rsi})`;
+          mb.className = 'alert ok';
+        } else if (dnZoneHit) {
+          mb.textContent = `🎯 ZONE SPOT: READY FOR MULT DOWN • M15 DN + RSI OVERBOUGHT (${rsi})`;
+          mb.className = 'alert err';
+        } else if (riseReady) {
+          mb.textContent = `🚀 SIGNAL: ENTER MULT UP • M15+1M ALIGNED (RSI ${rsi})`;
+          mb.className = 'alert ok';
+        } else if (fallReady) {
+          mb.textContent = `🔻 SIGNAL: ENTER MULT DOWN • M15+1M ALIGNED (RSI ${rsi})`;
+          mb.className = 'alert err';
+        } else if (!volOk) {
+          mb.textContent = `⏳ WAIT • LOW VOLATILITY (ATR ${avgRange.toFixed(2)} < 0.65)`;
+          mb.className = 'alert';
+        } else if (rsi >= 68 && m15Bull) {
+          mb.textContent = `⚠️ OVERBOUGHT (${rsi}) IN UPTREND — WAIT DIP (DO NOT MULT UP)`;
+          mb.className = 'alert';
+        } else if (rsi <= 32 && m15Bear) {
+          mb.textContent = `⚠️ OVERSOLD (${rsi}) IN DOWNTREND — WAIT BOUNCE (DO NOT MULT DOWN)`;
+          mb.className = 'alert';
+        } else if ((upTrend && !m15Bull) || (dnTrend && !m15Bear)) {
+          mb.textContent = `⏳ WAIT • M15 vs 1M CONFLICT (NO COUNTER-TREND)`;
+          mb.className = 'alert';
+        } else {
+          mb.textContent = `⏳ MIDDLE ZONE • WAIT FOR RSI ≤32 OR ≥68 (RSI ${rsi})`;
+          mb.className = 'alert';
+        }
+ }
+ 
 
     const cooldownLeft = Math.max(0, Math.ceil((45000 - (Date.now() - lastTradeClosedAt)) / 1000));
       const bullPullbackEntry = riseReady && cooldownLeft === 0;
