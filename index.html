@@ -1045,55 +1045,80 @@ function renderChart() {
 }
 
 
-function evaluateStrategy(ema20, rsi) {
-  if (bars.length < 20) return;
-  const closes = bars.map(b => b.c);
-  const prevEma20 = calcEMA(closes.slice(-26, -1), 20);
-  const emaSlope = ema20 - prevEma20;
-    let m15Bull = true, m15Bear = true;
-  const badge15 = $('m15Badge');
-  if (bars15.length >= 5) {
-    const c15 = bars15.map(b => b.c);
-    const ema15 = calcEMA(c15.slice(-20), Math.min(20, c15.length));
-    m15Bull = spot > ema15;
-    m15Bear = spot < ema15;
-    if (badge15) {
-      badge15.textContent = m15Bull ? 'M15 UP' : 'M15 DN';
-      badge15.style.background = m15Bull ? 'rgba(16,185,129,.2)' : 'rgba(239,68,68,.2)';
-      badge15.style.color = m15Bull ? '#10b981' : '#ef4444';
+    function calcSmoothRSI(arr, period = 14) {
+      if (!arr || arr.length < period + 1) return 50;
+      let gains = 0, losses = 0;
+      for (let i = 1; i <= period; i++) {
+        const diff = arr[i] - arr[i - 1];
+        if (diff >= 0) gains += diff; else losses -= diff;
+      }
+      let avgGain = gains / period, avgLoss = losses / period;
+      for (let i = period + 1; i < arr.length; i++) {
+        const diff = arr[i] - arr[i - 1];
+        avgGain = (avgGain * (period - 1) + (diff > 0 ? diff : 0)) / period;
+        avgLoss = (avgLoss * (period - 1) + (diff < 0 ? -diff : 0)) / period;
+      }
+      if (avgLoss === 0) return 100;
+      const rs = avgGain / avgLoss;
+      return +(100 - (100 / (1 + rs))).toFixed(1);
     }
-  }
 
-  const recentRanges = bars.slice(-10).map(b => b.h - b.l);
-  const avgRange = recentRanges.reduce((a, b) => a + b, 0) / recentRanges.length;
-  const volOk = avgRange >= 0.65;
+    function evaluateStrategy(ema20, rawRsi) {
+      if (bars.length < 20) return;
+      const closes = bars.map(b => b.c);
+      const rsi = calcSmoothRSI(closes.slice(-40), 14);
+      const rsiEl = $('rsiTxt');
+      if (rsiEl) {
+        rsiEl.textContent = rsi.toFixed(1);
+        rsiEl.style.color = rsi >= 65 ? '#ef4444' : (rsi <= 35 ? '#10b981' : '#f8fafc');
+      }
 
-  safeToArm = volOk && isRealFeed;
-  const rb = $('regimeBox');
-  rb.textContent = volOk ? `✅ 1M TREND READY (ATR ${avgRange.toFixed(2)})` : `⚠️ LOW VOLATILITY CHOP (ATR ${avgRange.toFixed(2)})`;
-  rb.className = 'alert ' + (volOk ? 'ok' : 'err');
+      const prevEma20 = calcEMA(closes.slice(-26, -1), 20);
+      const emaSlope = ema20 - prevEma20;
+      let m15Bull = true, m15Bear = true, rsi15 = 50;
+      const badge15 = $('m15Badge');
+      if (bars15.length >= 5) {
+        const c15 = bars15.map(b => b.c);
+        const ema15 = calcEMA(c15.slice(-20), Math.min(20, c15.length));
+        rsi15 = calcSmoothRSI(c15.slice(-40), Math.min(14, c15.length - 1));
+        m15Bull = spot > ema15;
+        m15Bear = spot < ema15;
+        if (badge15) {
+          badge15.textContent = (m15Bull ? 'M15 UP' : 'M15 DN') + ` • RSI ${rsi15}`;
+          badge15.style.background = m15Bull ? 'rgba(16,185,129,.2)' : 'rgba(239,68,68,.2)';
+          badge15.style.color = m15Bull ? '#10b981' : '#ef4444';
+        }
+      }
 
-        const curBar = bars[bars.length - 1];
+      const recentRanges = bars.slice(-10).map(b => b.h - b.l);
+      const avgRange = recentRanges.reduce((a, b) => a + b, 0) / recentRanges.length;
+      const volOk = avgRange >= 0.65;
+
+      safeToArm = volOk && isRealFeed;
+      const rb = $('regimeBox');
+      rb.textContent = volOk ? `✅ 1M TREND READY (ATR ${avgRange.toFixed(2)})` : `⏸️ LOW VOLATILITY • CHOPPY (ATR ${avgRange.toFixed(2)})`;
+      rb.className = 'alert ' + (volOk ? 'ok' : 'err');
+
+      const curBar = bars[bars.length - 1];
       const upTrend = spot > (ema20 + 0.45) && emaSlope > 0.08;
       const dnTrend = spot < (ema20 - 0.45) && emaSlope < -0.08;
 
-      const riseReady = m15Bull && volOk && upTrend && curBar && spot > curBar.o && rsi >= 50 && rsi <= 68;
-      const fallReady = m15Bear && volOk && dnTrend && curBar && spot < curBar.o && rsi <= 50 && rsi >= 32;
+      const riseReady = m15Bull && volOk && upTrend && curBar && spot > curBar.o && rsi >= 48 && rsi <= 65;
+      const fallReady = m15Bear && volOk && dnTrend && curBar && spot < curBar.o && rsi <= 52 && rsi >= 35;
 
-      const upZoneHit = m15Bull && rsi <= 32;
-      const dnZoneHit = m15Bear && rsi >= 68;
+      const upZoneHit = m15Bull && rsi <= 35;
+      const dnZoneHit = m15Bear && rsi >= 65;
 
       const rsiPtr = $('rsiPointer'), rsiLbl = $('rsiZoneLabel');
       if (rsiPtr) rsiPtr.style.left = Math.max(2, Math.min(98, rsi)) + '%';
       if (rsiLbl) {
-        if (upZoneHit) { rsiLbl.textContent = `🎯 READY: MULT UP (RSI ${rsi})`; rsiLbl.style.color = '#10b981'; }
-        else if (dnZoneHit) { rsiLbl.textContent = `🎯 READY: MULT DOWN (RSI ${rsi})`; rsiLbl.style.color = '#ef4444'; }
-        else if (rsi >= 68 && m15Bull) { rsiLbl.textContent = `⚠️ OVERBOUGHT (${rsi}) — DO NOT CHASE UP`; rsiLbl.style.color = '#f59e0b'; }
-        else if (rsi <= 32 && m15Bear) { rsiLbl.textContent = `⚠️ OVERSOLD (${rsi}) — DO NOT CHASE DOWN`; rsiLbl.style.color = '#f59e0b'; }
-        else { rsiLbl.textContent = `⏳ MIDDLE ZONE (RSI ${rsi}) — WAIT`; rsiLbl.style.color = '#94a3b8'; }
-      }
-
-      const mb = $('manualSigBox');
+        if (upZoneHit) { rsiLbl.textContent = `🎯 SCALP MULT UP (1M ${rsi} | 15M ${rsi15})`; rsiLbl.style.color = '#10b981'; }
+        else if (dnZoneHit) { rsiLbl.textContent = `🎯 SCALP MULT DOWN (1M ${rsi} | 15M ${rsi15})`; rsiLbl.style.color = '#ef4444'; }
+        else if (rsi >= 65 && m15Bull) { rsiLbl.textContent = `⚠️ 1M HIGH (${rsi}) IN M15 UP — WAIT DIP`; rsiLbl.style.color = '#f59e0b'; }
+        else if (rsi <= 35 && m15Bear) { rsiLbl.textContent = `⚠️ 1M LOW (${rsi}) IN M15 DN — WAIT BOUNCE`; rsiLbl.style.color = '#f59e0b'; }
+        else { rsiLbl.textContent = `⏳ 1M RSI ${rsi} • 15M RSI ${rsi15} (MIDDLE)`; rsiLbl.style.color = '#94a3b8'; }
+ 
+ } mb = $('manualSigBox');
       const riseBtn = document.querySelector('button[onclick*="MULTUP"]');
       const fallBtn = document.querySelector('button[onclick*="MULTDOWN"]');
       if (riseBtn) riseBtn.style.boxShadow = (riseReady || upZoneHit) ? '0 0 16px #10b981' : 'none';
