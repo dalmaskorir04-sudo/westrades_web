@@ -1099,64 +1099,85 @@ function renderChart() {
       rb.textContent = volOk ? `✅ 1M TREND READY (ATR ${avgRange.toFixed(2)})` : `⏸️ LOW VOLATILITY • CHOPPY (ATR ${avgRange.toFixed(2)})`;
       rb.className = 'alert ' + (volOk ? 'ok' : 'err');
 
-      const curBar = bars[bars.length - 1];
+           const curBar = bars[bars.length - 1];
+      const prevBar = bars[bars.length - 2];
       const upTrend = spot > (ema20 + 0.45) && emaSlope > 0.08;
       const dnTrend = spot < (ema20 - 0.45) && emaSlope < -0.08;
 
-      const riseReady = m15Bull && volOk && upTrend && curBar && spot > curBar.o && rsi >= 48 && rsi <= 65;
-      const fallReady = m15Bear && volOk && dnTrend && curBar && spot < curBar.o && rsi <= 52 && rsi >= 35;
+      const b15 = bars15.length ? bars15[bars15.length - 1] : null;
+      const b15Range = b15 ? Math.max(0.01, b15.h - b15.l) : 1;
+      const b15BodyRatio = b15 ? Math.abs(b15.c - b15.o) / b15Range : 0;
+      const m15SweetBull = b15 && b15.c > b15.o && b15BodyRatio >= 0.45 && b15BodyRatio <= 0.72;
+      const m15SweetBear = b15 && b15.c < b15.o && b15BodyRatio >= 0.45 && b15BodyRatio <= 0.72;
+      const m15Stretched = b15 && b15BodyRatio > 0.72;
 
-      const upZoneHit = m15Bull && rsi <= 35;
-      const dnZoneHit = m15Bear && rsi >= 65;
+      const two1mBull = prevBar && curBar && prevBar.c > prevBar.o && curBar.c > curBar.o && curBar.c > prevBar.c;
+      const two1mBear = prevBar && curBar && prevBar.c < prevBar.o && curBar.c < curBar.o && curBar.c < prevBar.c;
+      const one1mBull = curBar && curBar.c > curBar.o;
+      const one1mBear = curBar && curBar.c < curBar.o;
+
+      const bullBodyConfirmed = m15SweetBull && two1mBull && rsi >= 42 && rsi <= 66;
+      const bearBodyConfirmed = m15SweetBear && two1mBear && rsi <= 58 && rsi >= 34;
+
+      const riseReady = bullBodyConfirmed || (m15Bull && volOk && upTrend && two1mBull && rsi >= 45 && rsi <= 66);
+      const fallReady = bearBodyConfirmed || (m15Bear && volOk && dnTrend && two1mBear && rsi <= 55 && rsi >= 34);
+
+      const upZoneHit = m15Bull && rsi <= 35 && one1mBull;
+      const dnZoneHit = m15Bear && rsi >= 65 && one1mBear;
 
       const rsiPtr = $('rsiPointer'), rsiLbl = $('rsiZoneLabel');
       if (rsiPtr) rsiPtr.style.left = Math.max(2, Math.min(98, rsi)) + '%';
       if (rsiLbl) {
-        if (upZoneHit) { rsiLbl.textContent = `🎯 SCALP MULT UP (1M ${rsi} | 15M ${rsi15})`; rsiLbl.style.color = '#10b981'; }
-        else if (dnZoneHit) { rsiLbl.textContent = `🎯 SCALP MULT DOWN (1M ${rsi} | 15M ${rsi15})`; rsiLbl.style.color = '#ef4444'; }
-        else if (rsi >= 65 && m15Bull) { rsiLbl.textContent = `⚠️ 1M HIGH (${rsi}) IN M15 UP — WAIT DIP`; rsiLbl.style.color = '#f59e0b'; }
-        else if (rsi <= 35 && m15Bear) { rsiLbl.textContent = `⚠️ 1M LOW (${rsi}) IN M15 DN — WAIT BOUNCE`; rsiLbl.style.color = '#f59e0b'; }
-        else { rsiLbl.textContent = `⏳ 1M RSI ${rsi} • 15M RSI ${rsi15} (MIDDLE)`; rsiLbl.style.color = '#94a3b8'; }
- 
- } mb = $('manualSigBox');
+        if (bullBodyConfirmed || upZoneHit) { rsiLbl.textContent = `🎯 EARLY ENTRY: MULT UP (15M SWEET + 2x 1M)`; rsiLbl.style.color = '#10b981'; }
+        else if (bearBodyConfirmed || dnZoneHit) { rsiLbl.textContent = `🎯 EARLY ENTRY: MULT DOWN (15M SWEET + 2x 1M)`; rsiLbl.style.color = '#ef4444'; }
+        else if (m15Stretched) { rsiLbl.textContent = `⚠️ 15M STRETCHED (${Math.round(b15BodyRatio*100)}%) — WAIT PULLBACK`; rsiLbl.style.color = '#f59e0b'; }
+        else if (m15SweetBull) { rsiLbl.textContent = `💪 15M BULL SWEET SPOT — WAIT 2x 1M (${one1mBull ? '1/2' : '0/2'})`; rsiLbl.style.color = '#10b981'; }
+        else if (m15SweetBear) { rsiLbl.textContent = `💪 15M BEAR SWEET SPOT — WAIT 2x 1M (${one1mBear ? '1/2' : '0/2'})`; rsiLbl.style.color = '#ef4444'; }
+        else { rsiLbl.textContent = `⏳ 1M RSI ${rsi} • 15M RSI ${rsi15} (BUILDING)`; rsiLbl.style.color = '#94a3b8'; }
+      }
+
+      const mb = $('manualSigBox');
       const riseBtn = document.querySelector('button[onclick*="MULTUP"]');
       const fallBtn = document.querySelector('button[onclick*="MULTDOWN"]');
-      if (riseBtn) riseBtn.style.boxShadow = (riseReady || upZoneHit) ? '0 0 16px #10b981' : 'none';
-      if (fallBtn) fallBtn.style.boxShadow = (fallReady || dnZoneHit) ? '0 0 16px #ef4444' : 'none';
+      if (riseBtn) riseBtn.style.boxShadow = (riseReady || upZoneHit) ? '0 0 18px #10b981' : 'none';
+      if (fallBtn) fallBtn.style.boxShadow = (fallReady || dnZoneHit) ? '0 0 18px #ef4444' : 'none';
 
       if (mb) {
-        if (upZoneHit) {
-          mb.textContent = `🎯 ZONE SPOT: READY FOR MULT UP • M15 UP + RSI OVERSOLD (${rsi})`;
+        if (bullBodyConfirmed) {
+          mb.textContent = `🎯 15M SWEET BULL (${Math.round(b15BodyRatio*100)}%) + 2x 1M: ENTER MULT UP`;
+          mb.className = 'alert ok';
+        } else if (bearBodyConfirmed) {
+          mb.textContent = `🎯 15M SWEET BEAR (${Math.round(b15BodyRatio*100)}%) + 2x 1M: ENTER MULT DOWN`;
+          mb.className = 'alert err';
+        } else if (upZoneHit) {
+          mb.textContent = `🎯 DIP ENTRY: M15 UP + RSI (${rsi}) + 1M GREEN: MULT UP`;
           mb.className = 'alert ok';
         } else if (dnZoneHit) {
-          mb.textContent = `🎯 ZONE SPOT: READY FOR MULT DOWN • M15 DN + RSI OVERBOUGHT (${rsi})`;
+          mb.textContent = `🎯 BOUNCE ENTRY: M15 DN + RSI (${rsi}) + 1M RED: MULT DOWN`;
+          mb.className = 'alert err';
+        } else if (m15Stretched) {
+          mb.textContent = `⚠️ 15M CANDLE OVER-EXTENDED (${Math.round(b15BodyRatio*100)}%) — WAIT PULLBACK`;
+          mb.className = 'alert';
+        } else if (m15SweetBull) {
+          mb.textContent = `💪 15M BULL SWEET SPOT • WAIT 2x 1M CONFIRM (${one1mBull ? '1/2' : '0/2'})`;
+          mb.className = 'alert ok';
+        } else if (m15SweetBear) {
+          mb.textContent = `💪 15M BEAR SWEET SPOT • WAIT 2x 1M CONFIRM (${one1mBear ? '1/2' : '0/2'})`;
           mb.className = 'alert err';
         } else if (riseReady) {
-          mb.textContent = `🚀 SIGNAL: ENTER MULT UP • M15+1M ALIGNED (RSI ${rsi})`;
+          mb.textContent = `🚀 SIGNAL: ENTER MULT UP • M15+2x1M ALIGNED (RSI ${rsi})`;
           mb.className = 'alert ok';
         } else if (fallReady) {
-          mb.textContent = `🔻 SIGNAL: ENTER MULT DOWN • M15+1M ALIGNED (RSI ${rsi})`;
+          mb.textContent = `🔻 SIGNAL: ENTER MULT DOWN • M15+2x1M ALIGNED (RSI ${rsi})`;
           mb.className = 'alert err';
-        } else if (!volOk) {
-          mb.textContent = `⏳ WAIT • LOW VOLATILITY (ATR ${avgRange.toFixed(2)} < 0.65)`;
-          mb.className = 'alert';
-        } else if (rsi >= 68 && m15Bull) {
-          mb.textContent = `⚠️ OVERBOUGHT (${rsi}) IN UPTREND — WAIT DIP (DO NOT MULT UP)`;
-          mb.className = 'alert';
-        } else if (rsi <= 32 && m15Bear) {
-          mb.textContent = `⚠️ OVERSOLD (${rsi}) IN DOWNTREND — WAIT BOUNCE (DO NOT MULT DOWN)`;
-          mb.className = 'alert';
-        } else if ((upTrend && !m15Bull) || (dnTrend && !m15Bear)) {
-          mb.textContent = `⏳ WAIT • M15 vs 1M CONFLICT (NO COUNTER-TREND)`;
-          mb.className = 'alert';
         } else {
-          mb.textContent = `⏳ MIDDLE ZONE • WAIT FOR RSI ≤32 OR ≥68 (RSI ${rsi})`;
+          mb.textContent = `⏳ WAIT • BUILDING 15M SWEET SPOT (1M RSI ${rsi})`;
           mb.className = 'alert';
         }
- }
  
-
-    const cooldownLeft = Math.max(0, Math.ceil((45000 - (Date.now() - lastTradeClosedAt)) / 1000));
+       }
+      const cooldownLeft = Math.max(0, Math.ceil((45000 - (Date.now() - lastTradeClosedAt)) / 1000));
+         
       const bullPullbackEntry = riseReady && cooldownLeft === 0;
     const bearPullbackEntry = fallReady && cooldownLeft === 0;
  
