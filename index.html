@@ -1330,7 +1330,8 @@ setTimeout(refreshLiveBalance, 1500);
 </script>
 </body>
 </html>
-
+<script>
+ 
     function evaluateStrategy(ema20, rawRsi) {
       if (bars.length < 20) return;
       const closes = bars.map(b => b.c);
@@ -1451,7 +1452,8 @@ setTimeout(refreshLiveBalance, 1500);
         $('sigTxt').style.color = '#94a3b8';
       }
     }
-
+      </script>    
+     
 
 
 
