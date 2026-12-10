@@ -1452,6 +1452,111 @@ setTimeout(refreshLiveBalance, 1500);
         $('sigTxt').style.color = '#94a3b8';
       }
     }
+     function renderChart() {
+      buildBars15();
+      const srcBars = (chartTf === '15M' && bars15.length >= 2) ? bars15 : bars;
+      const cv = $('candleCanvas');
+      if (!cv || !srcBars.length) return;
+      const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const list = srcBars.slice(-24);
+      const resHigh = Math.max(...list.map(b => b.h));
+      const supLow = Math.min(...list.map(b => b.l));
+      const span = Math.max(0.2, resHigh - supLow);
+      window._srLevels = { tf: chartTf, res: resHigh, sup: supLow, span };
+
+      const topPad = 24, botPad = 24;
+      const yOf = p => topPad + ((resHigh - p) / span) * (h - topPad - botPad);
+
+      ctx.strokeStyle = '#151f32'; ctx.lineWidth = 1;
+      [0.33, 0.66].forEach(r => {
+        const yMid = topPad + r * (h - topPad - botPad);
+        ctx.beginPath(); ctx.moveTo(0, yMid); ctx.lineTo(w, yMid); ctx.stroke();
+      });
+
+      const yRes = yOf(resHigh), ySup = yOf(supLow);
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(0, yRes); ctx.lineTo(w, yRes); ctx.stroke();
+      ctx.strokeStyle = '#10b981'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(0, ySup); ctx.lineTo(w, ySup); ctx.stroke();
+      ctx.restore();
+
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.fillStyle = '#ef4444';
+      ctx.fillText(`RESISTANCE (${chartTf}): ${resHigh.toFixed(2)}`, 8, Math.max(12, yRes - 5));
+      ctx.fillStyle = '#10b981';
+      ctx.fillText(`SUPPORT (${chartTf}): ${supLow.toFixed(2)}`, 8, Math.min(h - 6, ySup + 13));
+
+      const closes1 = bars.map(b => b.c);
+      const ema20_1m = calcEMA(closes1.slice(-25), 20);
+      const srcCloses = srcBars.map(b => b.c);
+      const displayEma = calcEMA(srcCloses.slice(-25), Math.min(20, srcCloses.length));
+      $('emaTxt').textContent = displayEma.toFixed(2);
+
+      const step = (w - 20) / list.length, bw = Math.max(6, step * 0.55);
+      ctx.save(); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      list.forEach((_, i) => {
+        const subCloses = srcCloses.slice(0, srcCloses.length - list.length + i + 1);
+        const val = calcEMA(subCloses.slice(-25), Math.min(20, subCloses.length));
+        const x = 10 + i * step + step / 2;
+        if (i === 0) ctx.moveTo(x, yOf(val));
+        else ctx.lineTo(x, yOf(val));
+      });
+      ctx.stroke(); ctx.restore();
+
+      list.forEach((b, i) => {
+        const x = 10 + i * step + step / 2, up = b.c >= b.o;
+        ctx.strokeStyle = ctx.fillStyle = up ? '#10b981' : '#ef4444';
+        ctx.beginPath(); ctx.moveTo(x, yOf(b.h)); ctx.lineTo(x, yOf(b.l)); ctx.stroke();
+        ctx.fillRect(x - bw / 2, yOf(Math.max(b.o, b.c)), bw, Math.max(2, Math.abs(yOf(b.o) - yOf(b.c))));
+      });
+
+      const mb = $('manualSigBox');
+      if (mb && window._sigLock && window._sigLock.dir === 'WAIT') {
+        const distRes = (resHigh - spot) / span;
+        const distSup = (spot - supLow) / span;
+        if (distSup <= 0.12) {
+          mb.textContent = `🟢 TOUCHING ${chartTf} SUPPORT (${supLow.toFixed(2)}) → READY FOR MULT UP`;
+          mb.className = 'alert ok';
+        } else if (distRes <= 0.12) {
+          mb.textContent = `🔴 TOUCHING ${chartTf} RESISTANCE (${resHigh.toFixed(2)}) → READY FOR MULT DOWN`;
+          mb.className = 'alert err';
+        }
+      }
+      return ema20_1m;
+ }
+     function getModeSessionPnl() {
+      const startOfSession = window._sessionStartedAt || (window._sessionStartedAt = Date.now());
+      return logs
+        .filter(x => (x.ts || 0) >= startOfSession && x.t && (x.t.includes('R_10') || x.t.includes('R_100')))
+        .filter(x => acct === 'DEMO' ? x.t.startsWith('DEMO') : x.t.startsWith('REAL'))
+        .reduce((sum, x) => sum + (+x.v || 0), 0);
+    }
+
+    function refreshStats() {
+      const modePnl = +getModeSessionPnl().toFixed(2);
+      pnl = modePnl;
+      const el = $('pnlTxt');
+      if (el) {
+        el.textContent = (modePnl >= 0 ? '+$' : '-$') + Math.abs(modePnl).toFixed(2);
+        el.style.color = modePnl >= 0 ? '#10b981' : '#ef4444';
+      }
+      if (typeof renderActivePositions === 'function') renderActivePositions();
+    }
+
+    const _origSetMode = typeof setMode === 'function' ? setMode : null;
+    if (_origSetMode) {
+      window.setMode = function(m) {
+        _origSetMode(m);
+        refreshStats();
+      };
+    }
+    setInterval(refreshStats, 1500
+               );
       </script>    
      
 
