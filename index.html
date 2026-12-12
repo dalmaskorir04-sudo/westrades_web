@@ -1328,6 +1328,106 @@ window.addEventListener('DOMContentLoaded', () => {
  setInterval(refreshLiveBalance, 15000);
 setTimeout(refreshLiveBalance, 1500);
 </script>
+ <script>
+(function() {
+  const _origRender = renderChart;
+  const _origEval = evaluateStrategy;
+
+  window.renderChart = function() {
+    const ema20 = _origRender();
+    const cv = $('candleCanvas');
+    if (!cv || !bars15 || bars15.length < 4) return ema20;
+
+    const closed15 = bars15.slice(0, -1).slice(-12);
+    const fixedRes = Math.max(...closed15.map(b => b.h));
+    const fixedSup = Math.min(...closed15.map(b => b.l));
+    window._fixedSR = { res: fixedRes, sup: fixedSup };
+
+    const srcBars = (chartTf === '15M' && bars15.length >= 2) ? bars15 : bars;
+    const list = srcBars.slice(-24);
+    const allPrices = [...list.map(b => b.h), ...list.map(b => b.l), fixedRes, fixedSup];
+    const maxP = Math.max(...allPrices), minP = Math.min(...allPrices);
+    const span = Math.max(0.2, maxP - minP);
+    const topPad = 22, botPad = 22;
+    const yOf = p => topPad + ((maxP - p) / span) * (cv.height - topPad - botPad);
+
+    const ctx = cv.getContext('2d');
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 1.5;
+
+    const yR = yOf(fixedRes);
+    ctx.strokeStyle = '#ef4444';
+    ctx.beginPath(); ctx.moveTo(0, yR); ctx.lineTo(cv.width, yR); ctx.stroke();
+    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.fillStyle = '#ef4444';
+    ctx.fillText(`15M RESISTANCE: ${fixedRes.toFixed(2)}`, 8, Math.max(12, yR - 4));
+
+    const yS = yOf(fixedSup);
+    ctx.strokeStyle = '#10b981';
+    ctx.beginPath(); ctx.moveTo(0, yS); ctx.lineTo(cv.width, yS); ctx.stroke();
+    ctx.fillStyle = '#10b981';
+    ctx.fillText(`15M SUPPORT: ${fixedSup.toFixed(2)}`, 8, Math.min(cv.height - 6, yS + 12));
+    ctx.restore();
+
+    return ema20;
+  };
+
+  window.evaluateStrategy = function(ema20, rawRsi) {
+    _origEval(ema20, rawRsi);
+    if (!bars || bars.length < 20 || !window._fixedSR) return;
+
+    const closes = bars.map(b => b.c);
+    const rsi = calcSmoothRSI(closes.slice(-40), 14);
+    const recentRanges = bars.slice(-10).map(b => b.h - b.l);
+    const avgRange = recentRanges.reduce((a, b) => a + b, 0) / recentRanges.length;
+    const strongMoveVol = avgRange >= 0.75;
+
+    const { res, sup } = window._fixedSR;
+    const zoneSpan = Math.max(0.5, res - sup);
+    const nearSupport = (spot - sup) <= zoneSpan * 0.18 && spot >= (sup - 0.5);
+    const nearResistance = (res - spot) <= zoneSpan * 0.18 && spot <= (res + 0.5);
+
+    const c1 = bars[bars.length - 1];
+    const greenBounce = c1 && c1.c > c1.o;
+    const redReject = c1 && c1.c < c1.o;
+
+    const validBuyZone = nearSupport && rsi <= 20 && greenBounce && strongMoveVol;
+    const validSellZone = nearResistance && rsi >= 80 && redReject && strongMoveVol;
+
+    const mb = $('manualSigBox');
+    const rsiLbl = $('rsiZoneLabel');
+    const riseBtn = document.querySelector('button[onclick*="MULTUP"]');
+    const fallBtn = document.querySelector('button[onclick*="MULTDOWN"]');
+
+    if (validBuyZone) {
+      if (riseBtn) { riseBtn.style.opacity = '1'; riseBtn.style.boxShadow = '0 0 20px #10b981'; }
+      if (fallBtn) { fallBtn.style.opacity = '0.35'; fallBtn.style.boxShadow = 'none'; }
+      if (mb) { mb.textContent = `🎯 15M SUPPORT (${sup.toFixed(2)}) + RSI (${rsi}) ALIGNED → MULT UP`; mb.className = 'alert ok'; }
+      if (rsiLbl) { rsiLbl.textContent = `🎯 SUPPORT + RSI (${rsi}) → MULT UP`; rsiLbl.style.color = '#10b981'; }
+    } else if (validSellZone) {
+      if (fallBtn) { fallBtn.style.opacity = '1'; fallBtn.style.boxShadow = '0 0 20px #ef4444'; }
+      if (riseBtn) { riseBtn.style.opacity = '0.35'; riseBtn.style.boxShadow = 'none'; }
+      if (mb) { mb.textContent = `🎯 15M RESISTANCE (${res.toFixed(2)}) + RSI (${rsi}) ALIGNED → MULT DOWN`; mb.className = 'alert err'; }
+      if (rsiLbl) { rsiLbl.textContent = `🎯 RESISTANCE + RSI (${rsi}) → MULT DOWN`; rsiLbl.style.color = '#ef4444'; }
+    } else {
+      if (riseBtn) riseBtn.style.opacity = '0.75';
+      if (fallBtn) fallBtn.style.opacity = '0.75';
+      if (mb) {
+        if (nearSupport && rsi > 20) mb.textContent = `⏳ AT SUPPORT (${sup.toFixed(2)}) — WAITING FOR RSI ≤ 20 (NOW ${rsi})`;
+        else if (nearResistance && rsi < 80) mb.textContent = `⏳ AT RESISTANCE (${res.toFixed(2)}) — WAITING FOR RSI ≥ 80 (NOW ${rsi})`;
+        else if (!strongMoveVol) mb.textContent = `⏸️ LOW VOLATILITY (ATR ${avgRange.toFixed(2)}) — WAIT BIGGER WAVE`;
+        else mb.textContent = `⏳ PRICE IN MIDDLE • WAIT FOR 15M SUPPORT (${sup.toFixed(2)}) OR RESISTANCE (${res.toFixed(2)})`;
+        mb.className = 'alert';
+      }
+      if (rsiLbl) {
+        rsiLbl.textContent = `⏳ 1M RSI ${rsi} • WAITING ZONE + RSI (20/80)`;
+        rsiLbl.style.color = '#94a3b8';
+      }
+    }
+  };
+})();
+ </script>
 </body>
 </html>
      
@@ -1347,3 +1447,4 @@ setTimeout(refreshLiveBalance, 1500);
 
 
  
+
