@@ -1659,7 +1659,7 @@ setTimeout(refreshLiveBalance, 1500);
     const stake = parseFloat(document.getElementById('dmStake').value) || 10;
     const symbol = document.getElementById('dmSymbol').value || 'R_100';
     dm.ws.send(JSON.stringify({
-      buy: 1,
+      buy: '1',
       price: stake,
       parameters: {
         amount: stake,
@@ -1668,7 +1668,7 @@ setTimeout(refreshLiveBalance, 1500);
         currency: 'USD',
         duration: 1,
         duration_unit: 't',
-        symbol: symbol,
+       underlying_symbol: symbol,
         barrier: String(dm.digit)
       }
     }));
