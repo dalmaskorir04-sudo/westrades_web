@@ -1328,13 +1328,13 @@ window.addEventListener('DOMContentLoaded', () => {
  setInterval(refreshLiveBalance, 15000);
 setTimeout(refreshLiveBalance, 1500);
 </script>
- <!-- === WESTRADES DIGIT MATCHES SCANNER (PASTE ABOVE </body>) === -->
+ <!-- === WESTRADES DIGIT MATCHES SCANNER === -->
 <style>
   #dmFloatBtn {
-    position: fixed; bottom: 12px; right: 12px; z-index: 9998;
+    position: fixed; bottom: 68px; right: 12px; z-index: 9998;
     background: linear-gradient(135deg, #0284c7, #1d4ed8); color: #fff;
-    border: 1px solid #38bdf8; border-radius: 999px; padding: 10px 16px;
-    font-size: 12px; font-weight: 800; box-shadow: 0 6px 20px rgba(2,132,199,0.5);
+    border: 1px solid #38bdf8; border-radius: 999px; padding: 9px 14px;
+    font-size: 11px; font-weight: 800; box-shadow: 0 6px 20px rgba(2,132,199,0.5);
     cursor: pointer;
   }
   #dmModal {
@@ -1384,13 +1384,13 @@ setTimeout(refreshLiveBalance, 1500);
     <div class="dm-row" style="margin-bottom:10px;">
       <div>
         <div style="font-size:14px; font-weight:900; color:#38bdf8;">WESTRADES • MATCHES SCANNER</div>
-        <div id="dmFeedStatus" style="font-size:11px; color:#94a3b8;">● TAP TO CONNECT STREAM</div>
+        <div id="dmFeedStatus" style="font-size:11px; color:#94a3b8;">● TAP START NEW SCAN</div>
       </div>
       <button class="dm-btn dm-btn-red" onclick="dmToggleModal(false)">✕ CLOSE</button>
     </div>
 
     <div class="dm-row" style="margin-bottom:10px;">
-      <button class="dm-btn dm-btn-blue" style="flex:1;" onclick="dmResetScan(true)">START NEW SCAN</button>
+      <button class="dm-btn dm-btn-blue" style="flex:1;" onclick="dmConnectStream()">START NEW SCAN</button>
       <button id="dmVoiceBtn" class="dm-btn" style="flex:1;" onclick="dmToggleVoice()">VOICE OFF</button>
       <button class="dm-btn" style="flex:1;" onclick="dmResetScan(false)">RESET</button>
     </div>
@@ -1409,11 +1409,8 @@ setTimeout(refreshLiveBalance, 1500);
     </div>
 
     <div id="dmToast">Signal completed</div>
-
-    <!-- Last 10 Digits Tape -->
     <div id="dmTape" style="display:flex; gap:4px; background:#090d16; padding:7px; border-radius:8px; border:1px solid #1f2937; margin-bottom:10px; min-height:32px;"></div>
 
-    <!-- Two-Tick Capture -->
     <div style="background:#090d16; border:1px solid #1f2937; border-radius:10px; padding:10px; margin-bottom:10px;">
       <div style="font-size:11px; font-weight:800; color:#38bdf8; margin-bottom:6px;">TWO-TICK CAPTURE • Live Confirmation Channel</div>
       <div class="dm-row">
@@ -1428,7 +1425,6 @@ setTimeout(refreshLiveBalance, 1500);
       </div>
     </div>
 
-    <!-- Execution Controls -->
     <div class="dm-row" style="margin-bottom:10px;">
       <div style="flex:1;">
         <label style="font-size:10px; color:#94a3b8; font-weight:700;">INDEX</label>
@@ -1455,23 +1451,11 @@ setTimeout(refreshLiveBalance, 1500);
     </div>
     <div id="dmTradeLog" style="margin-top:8px; font-size:11px; color:#94a3b8; text-align:center;">$10.00 Stake → ~$89.29 Payout (+792.9%)</div>
   </div>
-</div>
-
+ </div>
 <script>
 (function() {
-  const dm = {
-    ws: null,
-    buffer: [],
-    target: 50,
-    t1: null,
-    t2: null,
-    digit: 8,
-    voice: false,
-    auto: false,
-    locked: false
-  };
+  const dm = { ws: null, buffer: [], target: 50, t1: null, t2: null, digit: 8, voice: false, auto: false, locked: false };
 
-  // Build 0-9 Circular Matrix
   const ring = document.getElementById('dmRing');
   for (let d = 0; d < 10; d++) {
     const ang = (d * 36 - 90) * (Math.PI / 180);
@@ -1502,45 +1486,65 @@ setTimeout(refreshLiveBalance, 1500);
   });
 
   window.dmConnectStream = function() {
-    if (dm.ws) {
-      try { dm.ws.close(); } catch (_) {}
-    }
     window.dmResetScan(true);
     const sym = document.getElementById('dmSymbol').value || 'R_100';
-    const host = (typeof WS_HOSTS !== 'undefined' && WS_HOSTS[0]) ? WS_HOSTS[0] : 'wss://https://derivws.com';
+    if (dm.ws) { try { dm.ws.close(); } catch (_) {} }
 
-    document.getElementById('dmFeedStatus').textContent = `● CONNECTING TO ${sym}...`;
-    dm.ws = new WebSocket(host);
+    const hosts = ['blue' + '.derivws.com', 'green' + '.derivws.com'];
+    const appId = (typeof DERIV_APP_ID !== 'undefined' && DERIV_APP_ID) ? DERIV_APP_ID : '3526gzbayeBavd3tLAfjU';
+    let hostIdx = 0;
 
-    dm.ws.onopen = () => {
-      if (typeof apiTok !== 'undefined' && apiTok) {
-        dm.ws.send(JSON.stringify({ authorize: apiTok }));
-      }
-      dm.ws.send(JSON.stringify({ ticks: sym, subscribe: 1 }));
-    };
+    function tryConnect() {
+      const host = hosts[hostIdx % hosts.length];
+      const hostUrl = 'wss://' + host + '/websockets/v3?app_id=' + encodeURIComponent(appId);
+      document.getElementById('dmFeedStatus').textContent = `● CONNECTING ${sym} (${host.split('.')[0].toUpperCase()})...`;
 
-    dm.ws.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.msg_type === 'tick' && msg.tick) {
-        dmOnTick(msg.tick);
-      } else if (msg.msg_type === 'buy' && msg.buy) {
-        const log = document.getElementById('dmTradeLog');
-        log.style.color = '#34d399';
-        log.textContent = `Contract #${msg.buy.contract_id} placed | Payout: $${msg.buy.payout}`;
-        dm.ws.send(JSON.stringify({ proposal_open_contract: 1, contract_id: msg.buy.contract_id, subscribe: 1 }));
-      } else if (msg.msg_type === 'proposal_open_contract' && msg.proposal_open_contract?.is_sold) {
-        const poc = msg.proposal_open_contract;
-        const p = Number(poc.profit || 0);
-        const log = document.getElementById('dmTradeLog');
-        log.style.color = p >= 0 ? '#34d399' : '#f87171';
-        log.textContent = `${p >= 0 ? 'WIN' : 'LOSS'}: ${p >= 0 ? '+' : ''}$${p.toFixed(2)} (Exit: ${poc.exit_tick_display_value})`;
-        if (typeof refreshLiveBalance === 'function') refreshLiveBalance();
-      } else if (msg.error) {
-        const log = document.getElementById('dmTradeLog');
-        log.style.color = '#f87171';
-               log.textContent = `Error: ${msg.error.message}`;
-      }
-    };
+      const sock = new WebSocket(hostUrl);
+      dm.ws = sock;
+
+      sock.onopen = () => {
+        document.getElementById('dmFeedStatus').textContent = `● AUTHORIZING ${sym}...`;
+        const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('wt_oauth_tok') || '');
+        if (tok) sock.send(JSON.stringify({ authorize: tok }));
+        sock.send(JSON.stringify({ ticks: sym, subscribe: 1 }));
+      };
+
+      sock.onerror = () => {
+        hostIdx++;
+        if (hostIdx < 4 && document.getElementById('dmModal').classList.contains('open')) {
+          setTimeout(tryConnect, 800);
+        } else {
+          document.getElementById('dmFeedStatus').textContent = '● NETWORK BLOCKED - TAP START NEW SCAN';
+        }
+      };
+
+      sock.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.msg_type === 'tick' && msg.tick) {
+            dmOnTick(msg.tick);
+          } else if (msg.msg_type === 'buy' && msg.buy) {
+            const log = document.getElementById('dmTradeLog');
+            log.style.color = '#34d399';
+            log.textContent = `Contract #${msg.buy.contract_id} placed | Payout: $${msg.buy.payout}`;
+            sock.send(JSON.stringify({ proposal_open_contract: 1, contract_id: msg.buy.contract_id, subscribe: 1 }));
+          } else if (msg.msg_type === 'proposal_open_contract' && msg.proposal_open_contract?.is_sold) {
+            const poc = msg.proposal_open_contract;
+            const p = Number(poc.profit || 0);
+            const log = document.getElementById('dmTradeLog');
+            log.style.color = p >= 0 ? '#34d399' : '#f87171';
+            log.textContent = `${p >= 0 ? 'WIN' : 'LOSS'}: ${p >= 0 ? '+' : ''}$${p.toFixed(2)} (Exit: ${poc.exit_tick_display_value})`;
+            if (typeof refreshLiveBalance === 'function') refreshLiveBalance();
+          } else if (msg.error) {
+            const log = document.getElementById('dmTradeLog');
+            log.style.color = '#f87171';
+            log.textContent = `Error: ${msg.error.message}`;
+          }
+        } catch (_) {}
+      };
+    }
+
+    tryConnect();
   };
 
   function dmOnTick(tick) {
@@ -1600,9 +1604,7 @@ setTimeout(refreshLiveBalance, 1500);
 
   window.dmToggleModal = (show) => {
     document.getElementById('dmModal').classList.toggle('open', show);
-    if (show && (!dm.ws || dm.ws.readyState !== 1)) {
-      window.dmConnectStream();
-    }
+    if (show && (!dm.ws || dm.ws.readyState !== 1)) window.dmConnectStream();
   };
 
   window.dmResetScan = (autoStart) => {
@@ -1629,18 +1631,11 @@ setTimeout(refreshLiveBalance, 1500);
   };
 
   window.dmFireMatch = () => {
-    if (!dm.ws || dm.ws.readyState !== 1) {
-      window.dmConnectStream();
-      return;
-    }
-    if (typeof apiTok === 'undefined' || !apiTok) {
-      alert('Link your Deriv API Token in the API tab first!');
-      return;
-    }
+    if (!dm.ws || dm.ws.readyState !== 1) { window.dmConnectStream(); return; }
+    const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('wt_oauth_tok') || '');
+    if (!tok) { alert('Link your Deriv OAuth / API Token in Settings first!'); return; }
     const stake = parseFloat(document.getElementById('dmStake').value) || 10;
     const symbol = document.getElementById('dmSymbol').value || 'R_100';
-    const digit = String(dm.digit);
-
     dm.ws.send(JSON.stringify({
       buy: 1,
       price: stake,
@@ -1652,15 +1647,14 @@ setTimeout(refreshLiveBalance, 1500);
         duration: 1,
         duration_unit: 't',
         symbol: symbol,
-        barrier: digit
+        barrier: String(dm.digit)
       }
     }));
   };
 })();
 </script>
 </body>
-</html>
-     
+</html>     
 
 
 
@@ -1681,3 +1675,6 @@ setTimeout(refreshLiveBalance, 1500);
 
 
  
+
+
+         
