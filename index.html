@@ -1485,43 +1485,51 @@ setTimeout(refreshLiveBalance, 1500);
     if (v >= 0 && v <= 9) dmSelectDigit(v);
   });
 
-  window.dmConnectStream = function() {
+    window.dmConnectStream = async function() {
     window.dmResetScan(true);
     const sym = document.getElementById('dmSymbol').value || 'R_100';
-    if (dm.ws) { try { dm.ws.close(); } catch (_) {} }
 
-        const fallbackUrls = [
-      ['wss:/', 'blue' + '.derivws.com', 'websockets', 'v3?app_id=1089'].join('/'),
-      ['wss:/', 'green' + '.derivws.com', 'websockets', 'v3?app_id=1089'].join('/')
-    ];
-    const urlList = (typeof WS_HOSTS !== 'undefined' && Array.isArray(WS_HOSTS) && WS_HOSTS.length > 0)
-      ? WS_HOSTS
-      : fallbackUrls;
-    let hostIdx = 0;
+    if (dm.ws) {
+      try { dm.ws.close(); } catch (_) {}
+    }
 
-    function tryConnect() {
-      const hostUrl = urlList[hostIdx % urlList.length];
-      const host = hostUrl.split('/')[2] || 'https://derivws.com';
+    const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('wt_oauth_tok') || '');
+    const loginId = (typeof derivLoginId !== 'undefined' && derivLoginId) ? derivLoginId : (localStorage.getItem('wt_login_id') || '');
+    const appId = (typeof DERIV_APP_ID !== 'undefined' && DERIV_APP_ID) ? DERIV_APP_ID : '3526gzbayeBavd3tLAfjU';
+
+    if (!tok || !loginId) {
+      document.getElementById('dmFeedStatus').textContent = '● CONNECT API / OAUTH TOKEN IN MAIN TERMINAL FIRST';
+      return;
+    }
+
+    try {
+      document.getElementById('dmFeedStatus').textContent = `● FETCHING ${sym} STREAM URL...`;
+      const optBase = ['https:/', 'api' + '.deriv.com', 'trading', 'v1', 'options'].join('/');
  
-      document.getElementById('dmFeedStatus').textContent = `● CONNECTING ${sym} (${host.split('.')[0].toUpperCase()})...`;
+      const otpRes = await fetch(`${optBase}/accounts/${encodeURIComponent(loginId)}/otp`, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + tok,
+          'Deriv-App-ID': appId
+        }
+      });
+      const otpJson = await otpRes.json();
+      const wsRealUrl = (otpJson.data && otpJson.data.url) || '';
+      if (!wsRealUrl) {
+        throw new Error(otpJson.message || 'Could not get WebSocket URL');
+      }
 
-      const sock = new WebSocket(hostUrl);
+      document.getElementById('dmFeedStatus').textContent = `● CONNECTING ${sym}...`;
+      const sock = new WebSocket(wsRealUrl);
       dm.ws = sock;
 
       sock.onopen = () => {
-        document.getElementById('dmFeedStatus').textContent = `● AUTHORIZING ${sym}...`;
-        const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('wt_oauth_tok') || '');
-        if (tok) sock.send(JSON.stringify({ authorize: tok }));
+        document.getElementById('dmFeedStatus').textContent = `● STREAMING ${sym}...`;
         sock.send(JSON.stringify({ ticks: sym, subscribe: 1 }));
       };
 
       sock.onerror = () => {
-        hostIdx++;
-        if (hostIdx < 4 && document.getElementById('dmModal').classList.contains('open')) {
-          setTimeout(tryConnect, 800);
-        } else {
-          document.getElementById('dmFeedStatus').textContent = '● NETWORK BLOCKED - TAP START NEW SCAN';
-        }
+        document.getElementById('dmFeedStatus').textContent = '● SOCKET ERROR - TAP START NEW SCAN';
       };
 
       sock.onmessage = (ev) => {
@@ -1548,9 +1556,10 @@ setTimeout(refreshLiveBalance, 1500);
           }
         } catch (_) {}
       };
-    }
-
-    tryConnect();
+    } catch (err) {
+      document.getElementById('dmFeedStatus').textContent = `● ${err.message || 'AUTH ERROR'}`;
+  
+ }
   };
 
   function dmOnTick(tick) {
