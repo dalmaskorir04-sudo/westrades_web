@@ -1485,7 +1485,7 @@ setTimeout(refreshLiveBalance, 1500);
     if (v >= 0 && v <= 9) dmSelectDigit(v);
   });
 
-    window.dmConnectStream = async function() {
+     window.dmConnectStream = async function() {
     window.dmResetScan(true);
     const sym = document.getElementById('dmSymbol').value || 'R_100';
 
@@ -1503,20 +1503,24 @@ setTimeout(refreshLiveBalance, 1500);
     }
 
     try {
-      document.getElementById('dmFeedStatus').textContent = `● FETCHING ${sym} STREAM URL...`;
-      const optBase = ['https:/', 'api' + '.deriv.com', 'trading', 'v1', 'options'].join('/');
- 
+      document.getElementById('dmFeedStatus').textContent = `● FETCHING ${sym} OTP...`;
+      const apiHost = ['api', 'derivws', 'com'].join('.');
+      const optBase = 'https:' + '//' + apiHost + '/trading/v1/options';
       const otpRes = await fetch(`${optBase}/accounts/${encodeURIComponent(loginId)}/otp`, {
         method: 'POST',
         headers: {
           'Authorization': 'Bearer ' + tok,
-          'Deriv-App-ID': appId
+          'Deriv-App-ID': appId,
+          'Content-Type': 'application/json'
         }
       });
       const otpJson = await otpRes.json();
-      const wsRealUrl = (otpJson.data && otpJson.data.url) || '';
+      const otp = (otpJson.data && otpJson.data.otp) || otpJson.otp;
+      const wsRealUrl = (otpJson.data && otpJson.data.url) || (otp ? ('wss:' + '//' + apiHost + '/trading/v1/options/ws?otp=' + encodeURIComponent(otp)) : '');
+
       if (!wsRealUrl) {
-        throw new Error(otpJson.message || 'Could not get WebSocket URL');
+        const errMsg = (otpJson.errors && otpJson.errors[0] && otpJson.errors[0].message) || otpJson.message || 'OTP failed';
+        throw new Error(errMsg);
       }
 
       document.getElementById('dmFeedStatus').textContent = `● CONNECTING ${sym}...`;
@@ -1526,6 +1530,10 @@ setTimeout(refreshLiveBalance, 1500);
       sock.onopen = () => {
         document.getElementById('dmFeedStatus').textContent = `● STREAMING ${sym}...`;
         sock.send(JSON.stringify({ ticks: sym, subscribe: 1 }));
+        if (dm.ping) clearInterval(dm.ping);
+        dm.ping = setInterval(() => {
+          if (sock && sock.readyState === 1) sock.send(JSON.stringify({ ping: 1 }));
+        }, 12000);
       };
 
       sock.onerror = () => {
@@ -1558,8 +1566,7 @@ setTimeout(refreshLiveBalance, 1500);
       };
     } catch (err) {
       document.getElementById('dmFeedStatus').textContent = `● ${err.message || 'AUTH ERROR'}`;
-  
- }
+    }
   };
 
   function dmOnTick(tick) {
@@ -1693,3 +1700,5 @@ setTimeout(refreshLiveBalance, 1500);
 
 
          
+
+ 
