@@ -1490,13 +1490,19 @@ setTimeout(refreshLiveBalance, 1500);
     const sym = document.getElementById('dmSymbol').value || 'R_100';
     if (dm.ws) { try { dm.ws.close(); } catch (_) {} }
 
-    const hosts = ['blue' + '.derivws.com', 'green' + '.derivws.com'];
-    const appId = (typeof DERIV_APP_ID !== 'undefined' && DERIV_APP_ID) ? DERIV_APP_ID : '3526gzbayeBavd3tLAfjU';
+        const fallbackUrls = [
+      ['wss:/', 'blue' + '.derivws.com', 'websockets', 'v3?app_id=1089'].join('/'),
+      ['wss:/', 'green' + '.derivws.com', 'websockets', 'v3?app_id=1089'].join('/')
+    ];
+    const urlList = (typeof WS_HOSTS !== 'undefined' && Array.isArray(WS_HOSTS) && WS_HOSTS.length > 0)
+      ? WS_HOSTS
+      : fallbackUrls;
     let hostIdx = 0;
 
     function tryConnect() {
-      const host = hosts[hostIdx % hosts.length];
-      const hostUrl = 'wss://' + host + '/websockets/v3?app_id=' + encodeURIComponent(appId);
+      const hostUrl = urlList[hostIdx % urlList.length];
+      const host = hostUrl.split('/')[2] || 'https://derivws.com';
+ 
       document.getElementById('dmFeedStatus').textContent = `● CONNECTING ${sym} (${host.split('.')[0].toUpperCase()})...`;
 
       const sock = new WebSocket(hostUrl);
