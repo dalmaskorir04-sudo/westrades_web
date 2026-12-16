@@ -1493,19 +1493,28 @@ setTimeout(refreshLiveBalance, 1500);
       try { dm.ws.close(); } catch (_) {}
     }
 
-    const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('wt_oauth_tok') || '');
-    const loginId = (typeof derivLoginId !== 'undefined' && derivLoginId) ? derivLoginId : (localStorage.getItem('wt_login_id') || '');
+        const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('wt_oauth_tok') || '');
     const appId = (typeof DERIV_APP_ID !== 'undefined' && DERIV_APP_ID) ? DERIV_APP_ID : '3526gzbayeBavd3tLAfjU';
+    const wantDemo = (typeof acct !== 'undefined') ? (acct === 'DEMO') : true;
 
-    if (!tok || !loginId) {
-      document.getElementById('dmFeedStatus').textContent = '● CONNECT API / OAUTH TOKEN IN MAIN TERMINAL FIRST';
+    if (!tok) {
+      document.getElementById('dmFeedStatus').textContent = '● CONNECT API TOKEN IN API TAB FIRST';
       return;
     }
 
     try {
-      document.getElementById('dmFeedStatus').textContent = `● FETCHING ${sym} OTP...`;
+      document.getElementById('dmFeedStatus').textContent = `● SELECTING ${wantDemo ? 'DEMO' : 'REAL'} WALLET...`;
       const apiHost = ['api', 'derivws', 'com'].join('.');
       const optBase = 'https:' + '//' + apiHost + '/trading/v1/options';
+      const accRes = await fetch(`${optBase}/accounts`, {
+        headers: { 'Authorization': 'Bearer ' + tok, 'Deriv-App-ID': appId }
+      });
+      const accJson = await accRes.json();
+      const list = (accJson.data && Array.isArray(accJson.data)) ? accJson.data : (accJson.accounts || []);
+      const chosen = list.find(a => wantDemo ? (a.account_type === 'demo' || /^(DOT|VRTC)/i.test(a.account_id || a.id || '')) : (a.account_type === 'real' || /^(ROT|CR)/i.test(a.account_id || a.id || ''))) || list[0];
+      const loginId = (chosen && (chosen.account_id || chosen.id)) || (typeof derivLoginId !== 'undefined' ? derivLoginId : '');
+      if (!loginId) throw new Error('No Options wallet found');
+      document.getElementById('dmFeedStatus').textContent = `● FETCHING ${sym} OTP (${loginId})...`;
       const otpRes = await fetch(`${optBase}/accounts/${encodeURIComponent(loginId)}/otp`, {
         method: 'POST',
         headers: {
