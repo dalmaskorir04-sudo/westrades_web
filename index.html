@@ -1684,6 +1684,342 @@ setTimeout(refreshLiveBalance, 1500);
   };
 })();
 </script>
+ <script>
+(function () {
+  const floatBtn = document.getElementById('dmFloatBtn');
+  if (floatBtn) floatBtn.textContent = '🎯 OVER/UNDER SCANNER';
+
+  const fireBtnInit = document.getElementById('dmFireBtn');
+  if (fireBtnInit) {
+    fireBtnInit.textContent = '⚡ SCANNING (WAIT ≥80%)';
+    const caption = fireBtnInit.parentElement?.nextElementSibling?.nextElementSibling || fireBtnInit.parentElement?.nextElementSibling;
+    if (caption && caption.textContent.includes('792.9%')) {
+      caption.textContent = '$10.00 Stake → ~$23.50 Payout (+135.0% • 3W/3L = Profit)';
+    }
+  }
+
+  const ouState = {
+    buffer: [],
+    target: 50,
+    t1: null,
+    t2: null,
+    voice: false,
+    auto: false,
+    locked: false,
+    inFlight: false,
+    netWins: 0,
+    lossStreak: 0,
+    signal: null,
+    hookedWs: null
+  };
+
+  window.dmToggleVoice = () => {
+    ouState.voice = !ouState.voice;
+    const vb = document.getElementById('dmVoiceBtn');
+    if (vb) vb.textContent = ouState.voice ? 'VOICE ON' : 'VOICE OFF';
+  };
+
+  window.dmToggleAuto = () => {
+    ouState.auto = !ouState.auto;
+    if (ouState.auto) {
+      ouState.netWins = 0;
+      ouState.lossStreak = 0;
+    }
+    const ab = document.getElementById('dmAutoBtn');
+    if (ab) {
+      ab.textContent = ouState.auto ? 'AUTO: ON' : 'AUTO: OFF';
+      ab.className = ouState.auto ? 'dm-btn dm-btn-red' : 'dm-btn dm-btn-blue';
+    }
+  };
+
+  window.dmResetScan = (autoStart = false) => {
+    ouState.buffer = [];
+    ouState.t1 = null;
+    ouState.t2 = null;
+    ouState.locked = false;
+    ouState.signal = null;
+    ouState.inFlight = false;
+    const toast = document.getElementById('dmToast');
+    if (toast) toast.style.display = 'none';
+    const scanPct = document.getElementById('dmScanPct');
+    if (scanPct) scanPct.textContent = 'SCAN COMPLETION 0%';
+    const cTop = document.getElementById('dmCenterTop');
+    if (cTop) cTop.textContent = autoStart ? 'SCANNING' : 'READY';
+    const cBig = document.getElementById('dmCenterBig');
+    if (cBig) cBig.textContent = '0%';
+    const cSub = document.getElementById('dmCenterSub');
+    if (cSub) cSub.textContent = 'OVER 5 / UNDER 4';
+  };
+
+  function analyzeOverUnder(buffer) {
+    const last25 = buffer.slice(-25);
+    const last15 = buffer.slice(-15);
+    const t1 = buffer[buffer.length - 2];
+    const t2 = buffer[buffer.length - 1];
+
+    const isOver5 = (d) => d >= 6 && d <= 9;
+    const isUnder4 = (d) => d >= 0 && d <= 3;
+    const isNeutral = (d) => d === 4 || d === 5;
+
+    function scoreSide(predicate, candidates, label, contractType, barrier) {
+      let score = 0;
+
+      const macroPct = (buffer.filter(predicate).length / buffer.length) * 100;
+      if (macroPct >= 52) score += 35;
+      else if (macroPct >= 46) score += 25;
+      else if (macroPct >= 42) score += 10;
+
+      const microPct = (last15.filter(predicate).length / last15.length) * 100;
+      if (microPct >= 60) score += 30;
+      else if (microPct >= 53) score += 20;
+
+      const neutralPct = (last25.filter(isNeutral).length / last25.length) * 100;
+      if (neutralPct <= 12) score += 15;
+      else if (neutralPct <= 16) score += 10;
+
+      if (predicate(t1) && predicate(t2)) score += 20;
+      else if (predicate(t2) && !isNeutral(t1)) score += 10;
+
+      let bestDigit = candidates[0];
+      let topDigitScore = -1;
+      candidates.forEach((d) => {
+        const c50 = buffer.filter((x) => x === d).length;
+        const c15 = last15.filter((x) => x === d).length;
+        const doublePenalty = (t1 === d && t2 === d) ? -2 : 0;
+        const total = (c15 * 3) + c50 + doublePenalty;
+        if (total > topDigitScore) {
+          topDigitScore = total;
+          bestDigit = d;
+        }
+      });
+
+      return {
+        ready: score >= 80,
+        confidence: Math.min(score, 100),
+        label,
+        contractType,
+        barrier,
+        bestDigit
+      };
+    }
+
+    const over = scoreSide(isOver5, [6, 7, 8, 9], 'OVER 5', 'DIGITOVER', '5');
+    const under = scoreSide(isUnder4, [0, 1, 2, 3], 'UNDER 4', 'DIGITUNDER', '4');
+    return over.confidence >= under.confidence ? over : under;
+  }
+
+  function highlightTargetNode(digit) {
+    const inp = document.getElementById('dmDigitInput');
+    if (inp) inp.value = digit;
+    for (let i = 0; i < 10; i++) {
+      const node = document.getElementById(`dmNode${i}`);
+      if (node) node.classList.toggle('active', i === digit);
+    }
+  }
+
+  function processNewTick(tick) {
+    const sym = document.getElementById('dmSymbol')?.value || 'R_100';
+    const dec = (sym === 'R_10' || sym === 'R_25') ? 3 : 2;
+    const digit = parseInt(Number(tick.quote).toFixed(dec).slice(-1), 10);
+
+    const statusEl = document.getElementById('dmFeedStatus');
+    if (statusEl) statusEl.textContent = `● STREAMING ${sym} (${Number(tick.quote).toFixed(dec)})`;
+
+    ouState.t1 = ouState.t2;
+    ouState.t2 = digit;
+    const t1El = document.getElementById('dmTick1');
+    const t2El = document.getElementById('dmTick2');
+    if (t1El) t1El.textContent = ouState.t1 !== null ? `DIGIT ${ouState.t1}` : '-';
+    if (t2El) t2El.textContent = `DIGIT ${ouState.t2}`;
+
+    ouState.buffer.push(digit);
+    if (ouState.buffer.length > ouState.target) ouState.buffer.shift();
+
+    const pct = Math.min(100, Math.round((ouState.buffer.length / ouState.target) * 100));
+    const scanPct = document.getElementById('dmScanPct');
+    if (scanPct) scanPct.textContent = `SCAN COMPLETION ${pct}%`;
+
+    const counts = Array(10).fill(0);
+    ouState.buffer.forEach((x) => counts[x]++);
+    for (let i = 0; i < 10; i++) {
+      const pEl = document.getElementById(`dmPct${i}`);
+      if (pEl) pEl.textContent = `${Math.round((counts[i] / ouState.buffer.length) * 100)}%`;
+    }
+
+    const tape = document.getElementById('dmTape');
+    if (tape) {
+      tape.innerHTML = ouState.buffer.slice(-10).map((d) =>
+        `<span style="flex:1;text-align:center;background:#111827;padding:3px 0;border-radius:4px;font-size:11px;font-weight:800;color:${d >= 6 ? '#34d399' : (d <= 3 ? '#38bdf8' : '#64748b')};">${d}</span>`
+      ).join('');
+    }
+
+    const fireBtn = document.getElementById('dmFireBtn');
+    const cTop = document.getElementById('dmCenterTop');
+    const cBig = document.getElementById('dmCenterBig');
+    const cSub = document.getElementById('dmCenterSub');
+    const toast = document.getElementById('dmToast');
+
+    if (ouState.buffer.length < 25) {
+      const calPct = Math.round((ouState.buffer.length / 25) * 100);
+      if (cTop) cTop.textContent = 'CALIBRATING';
+      if (cBig) cBig.textContent = `${calPct}%`;
+      if (cSub) cSub.textContent = 'OVER 5 / UNDER 4';
+      if (toast) toast.style.display = 'none';
+      if (fireBtn) {
+        fireBtn.disabled = true;
+        fireBtn.style.opacity = '0.55';
+        fireBtn.textContent = `SCANNING (${ouState.buffer.length}/25)...`;
+      }
+      ouState.locked = false;
+      ouState.signal = null;
+      return;
+    }
+
+    const sig = analyzeOverUnder(ouState.buffer);
+    ouState.signal = sig;
+    highlightTargetNode(sig.bestDigit);
+
+    if (!sig.ready) {
+      ouState.locked = false;
+      if (cTop) cTop.textContent = `${sig.label} • DIGIT ${sig.bestDigit}`;
+      if (cBig) cBig.textContent = `${sig.confidence}%`;
+      if (cSub) cSub.textContent = 'WAIT FOR ≥80%';
+      if (toast) toast.style.display = 'none';
+      if (fireBtn) {
+        fireBtn.disabled = true;
+        fireBtn.style.opacity = '0.55';
+        fireBtn.textContent = `WAIT FOR ≥80% (${sig.confidence}%)`;
+      }
+    } else {
+      if (cTop) cTop.textContent = `${sig.label} (${sig.confidence}%)`;
+      if (cBig) cBig.textContent = sig.bestDigit;
+      if (cSub) cSub.textContent = `ENTER DIGIT ${sig.bestDigit}`;
+      if (toast) {
+        toast.textContent = `⚡ ${sig.label} READY • ENTER DIGIT ${sig.bestDigit} (${sig.confidence}% CONFIDENCE)`;
+        toast.style.display = 'block';
+      }
+      if (fireBtn) {
+        fireBtn.disabled = false;
+        fireBtn.style.opacity = '1';
+        fireBtn.textContent = `⚡ ENTER ${sig.label} • DIGIT ${sig.bestDigit} (${sig.confidence}%)`;
+      }
+
+      if (!ouState.locked) {
+        ouState.locked = true;
+        if (ouState.voice && 'speechSynthesis' in window) {
+          window.speechSynthesis.speak(new SpeechSynthesisUtterance(`Signal ready. ${sig.label}, digit ${sig.bestDigit}, confidence ${sig.confidence} percent.`));
+        }
+      }
+
+      if (ouState.auto && !ouState.inFlight) {
+        window.dmFireMatch();
+      }
+    }
+  }
+
+  window.dmFireMatch = () => {
+    if (!ouState.hookedWs || ouState.hookedWs.readyState !== 1) {
+      if (typeof window.dmConnectStream === 'function') window.dmConnectStream();
+      return;
+    }
+    if (!ouState.signal || !ouState.signal.ready) {
+      alert('Wait until scan confidence reaches at least 80% before entering.');
+      return;
+    }
+    const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
+    const symbol = document.getElementById('dmSymbol')?.value || 'R_100';
+
+    ouState.inFlight = true;
+    setTimeout(() => { ouState.inFlight = false; }, 3500);
+
+    ouState.hookedWs.send(JSON.stringify({
+      buy: '1',
+      price: stake,
+      parameters: {
+        amount: stake,
+        basis: 'stake',
+        contract_type: ouState.signal.contractType,
+        currency: 'USD',
+        duration: 1,
+        duration_unit: 't',
+        underlying_symbol: symbol,
+        barrier: ouState.signal.barrier
+      }
+    }));
+  };
+
+  const origConnect = window.dmConnectStream;
+  if (typeof origConnect === 'function') {
+    window.dmConnectStream = async function () {
+      window.dmResetScan(true);
+      await origConnect.apply(this, arguments);
+    };
+  }
+
+  const NativeWebSocket = window.WebSocket;
+  window.WebSocket = function (url, protocols) {
+    const ws = protocols ? new NativeWebSocket(url, protocols) : new NativeWebSocket(url);
+    const origSend = ws.send.bind(ws);
+    ws.send = function (data) {
+      try {
+        const parsed = JSON.parse(data);
+               if (parsed.ticks && !parsed.ticks_history) {
+          ouState.hookedWs = ws;
+          ws.onmessage = (ev) => {
+            try {
+              const msg = JSON.parse(ev.data);
+              if (msg.msg_type === 'tick' && msg.tick) {
+                processNewTick(msg.tick);
+              } else if (msg.msg_type === 'buy' && msg.buy) {
+                const log = document.getElementById('dmTradeLog');
+                if (log) {
+                  log.style.color = '#34d399';
+                  log.textContent = `Contract #${msg.buy.contract_id} placed | Waiting 1 tick...`;
+                }
+                origSend(JSON.stringify({ proposal_open_contract: 1, contract_id: msg.buy.contract_id, subscribe: 1 }));
+              } else if (msg.msg_type === 'proposal_open_contract' && msg.proposal_open_contract) {
+                const poc = msg.proposal_open_contract;
+                if (poc.is_sold) {
+                  ouState.inFlight = false;
+                  const p = Number(poc.profit || 0);
+                  const log = document.getElementById('dmTradeLog');
+                  if (log) {
+                    log.style.color = p >= 0 ? '#34d399' : '#f87171';
+                    log.textContent = `${p >= 0 ? 'WIN' : 'LOSS'}: ${p >= 0 ? '+' : ''}$${p.toFixed(2)}`;
+                  }
+                  if (p >= 0) {
+                    ouState.netWins++;
+                    ouState.lossStreak = 0;
+                  } else {
+                    ouState.netWins--;
+                    ouState.lossStreak++;
+                  }
+                  if (ouState.auto && (ouState.netWins >= 3 || ouState.lossStreak >= 4)) {
+                    window.dmToggleAuto();
+                    if (log) log.textContent += ` • AUTO STOPPED (${ouState.netWins >= 3 ? '+3 NET WINS' : '4 LOSS LIMIT'})`;
+                  }
+                  if (typeof refreshLiveBalance === 'function') refreshLiveBalance();
+                }
+              } else if (msg.error) {
+                ouState.inFlight = false;
+                const log = document.getElementById('dmTradeLog');
+                if (log) {
+                  log.style.color = '#f87171';
+                  log.textContent = `Error: ${msg.error.message}`;
+                }
+              }
+            } catch (_) {}
+          };
+        }
+      } catch (_) {}
+      return origSend(data);
+    };
+    return ws;
+  };
+  window.WebSocket.prototype = NativeWebSocket.prototype;
+})();
+</script>
+ 
 </body>
 </html>     
 
@@ -1711,3 +2047,5 @@ setTimeout(refreshLiveBalance, 1500);
          
 
  
+
+  
