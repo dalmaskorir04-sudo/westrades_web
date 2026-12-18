@@ -2125,6 +2125,205 @@ setTimeout(refreshLiveBalance, 1500);
 })();
 </script>
 
+<script>
+(function () {
+  const TARGET_CONF = 70;
+  let activeWs = null;
+  let firing = false;
+  let netWins = 0;
+  let lossStreak = 0;
+  let o2u7Buffer = [];
+
+  // Update payout caption to ~39% (+$3.90 on $10 stake)
+  function updateCleanPayout() {
+    const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
+    const payout = (stake * 1.39).toFixed(2);
+    document.querySelectorAll('div, p, span').forEach((el) => {
+      if (el.children.length === 0 && el.textContent.includes('Stake') && el.textContent.includes('Payout')) {
+        el.textContent = `$${stake.toFixed(2)} Stake → ~$${payout} Payout (+39.0% • 70% Win Zone)`;
+      }
+    });
+  }
+  updateCleanPayout();
+  document.getElementById('dmStake')?.addEventListener('input', updateCleanPayout);
+
+  function evaluateOver2Under7(buf) {
+    const last25 = buf.slice(-25);
+    const last15 = buf.slice(-15);
+    const t1 = buf[buf.length - 2];
+    const t2 = buf[buf.length - 1];
+
+    const isOver2 = (d) => d >= 3 && d <= 9;   // 70% zone (7 digits)
+    const isUnder7 = (d) => d >= 0 && d <= 6;  // 70% zone (7 digits)
+
+    function scoreSide(predicate, loseDigits, candidates, label, contractType, barrier) {
+      let score = 0;
+
+      // 1. 50-tick dominance (35 pts, baseline is 70%)
+      const macroPct = (buf.filter(predicate).length / buf.length) * 100;
+      if (macroPct >= 76) score += 35;
+      else if (macroPct >= 72) score += 25;
+      else if (macroPct >= 68) score += 15;
+
+      // 2. 15-tick momentum (30 pts)
+      const microPct = (last15.filter(predicate).length / last15.length) * 100;
+      if (microPct >= 80) score += 30;
+      else if (microPct >= 73) score += 20;
+
+      // 3. Losing tail suppression in last 25 ticks (15 pts, baseline is 30%)
+      const losePct = (last25.filter((d) => loseDigits.includes(d)).length / last25.length) * 100;
+      if (losePct <= 20) score += 15;
+      else if (losePct <= 26) score += 10;
+
+      // 4. Two-tick confirmation (20 pts)
+      if (predicate(t1) && predicate(t2)) score += 20;
+      else if (predicate(t2)) score += 10;
+
+      // Pick strongest anchor digit inside the 7-digit winning zone
+      let bestDigit = candidates[0];
+      let topScore = -1;
+      candidates.forEach((d) => {
+        const c50 = buf.filter((x) => x === d).length;
+        const c15 = last15.filter((x) => x === d).length;
+        const total = (c15 * 3) + c50;
+        if (total > topScore) {
+          topScore = total;
+          bestDigit = d;
+        }
+      });
+
+      return {
+        ready: score >= TARGET_CONF,
+        confidence: Math.min(score, 100),
+        label,
+        contractType,
+        barrier,
+        bestDigit
+      };
+    }
+
+    const over2 = scoreSide(isOver2, [0, 1, 2], [4, 5, 6, 7, 8], 'OVER 2', 'DIGITOVER', '2');
+    const under7 = scoreSide(isUnder7, [7, 8, 9], [1, 2, 3, 4, 5], 'UNDER 7', 'DIGITUNDER', '7');
+    return over2.confidence >= under7.confidence ? over2 : under7;
+  }
+
+  let currentO2U7 = null;
+
+  function sendO2U7Order(sourceLabel) {
+    if (firing || !activeWs || activeWs.readyState !== 1) return;
+    if (!currentO2U7 || !currentO2U7.ready) return;
+
+    firing = true;
+    setTimeout(() => { firing = false; }, 3500);
+
+    const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
+    const sym = document.getElementById('dmSymbol')?.value || 'R_100';
+    const log = document.getElementById('dmTradeLog');
+    if (log) {
+      log.style.color = '#38bdf8';
+      log.textContent = `⚡ ${sourceLabel} ${currentO2U7.label} • DIGIT ${currentO2U7.bestDigit} ($${stake}) at ${currentO2U7.confidence}%...`;
+    }
+    WebSocket.prototype.send.call(activeWs, JSON.stringify({
+      buy: '1', price: stake,
+      parameters: {
+        amount: stake,
+        basis: 'stake',
+        contract_type: currentO2U7.contractType,
+        currency: 'USD',
+        duration: 1,
+        duration_unit: 't',
+        underlying_symbol: sym,
+        barrier: currentO2U7.barrier
+      }
+    }));
+  }
+
+  window.dmFireMatch = () => sendO2U7Order('MANUAL');
+
+  const rawSend = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (data) {
+    try {
+      const p = JSON.parse(data);
+      if (p.ticks && !p.ticks_history) {
+        activeWs = this;
+        o2u7Buffer = [];
+        netWins = 0;
+        lossStreak = 0;
+        if (!this._o2u7Attached) {
+          this._o2u7Attached = true;
+          this.addEventListener('message', (ev) => {
+            try {
+              const m = JSON.parse(ev.data);
+              if (m.msg_type === 'tick' && m.tick) {
+                const sym = document.getElementById('dmSymbol')?.value || 'R_100';
+                const dec = (sym === 'R_10' || sym === 'R_25') ? 3 : 2;
+                const d = parseInt(Number(m.tick.quote).toFixed(dec).slice(-1), 10);
+                o2u7Buffer.push(d);
+                if (o2u7Buffer.length > 50) o2u7Buffer.shift();
+                if (o2u7Buffer.length < 20) return;
+
+                const sig = evaluateOver2Under7(o2u7Buffer);
+                currentO2U7 = sig;
+
+                const cTop = document.getElementById('dmCenterTop');
+                const cBig = document.getElementById('dmCenterBig');
+                const cSub = document.getElementById('dmCenterSub');
+                const inp = document.getElementById('dmDigitInput');
+                const btn = document.getElementById('dmFireBtn');
+                const toast = document.getElementById('dmToast');
+
+                if (inp) inp.value = sig.bestDigit;
+                for (let i = 0; i < 10; i++) {
+                  const node = document.getElementById(`dmNode${i}`);
+                  if (node) node.classList.toggle('active', i === sig.bestDigit);
+                }
+
+                if (!sig.ready) {
+                  if (cTop) cTop.textContent = `${sig.label} • DIGIT ${sig.bestDigit}`;
+                  if (cBig) cBig.textContent = `${sig.confidence}%`;
+                  if (cSub) cSub.textContent = `WAIT FOR ≥${TARGET_CONF}%`;
+                  if (toast) toast.style.display = 'none';
+                  if (btn) {
+                    btn.disabled = true;
+                    btn.style.opacity = '0.55';
+                    btn.textContent = `WAIT FOR ≥${TARGET_CONF}% (${sig.confidence}%)`;
+                  }
+                } else {
+                  if (cTop) cTop.textContent = `${sig.label} (${sig.confidence}%)`;
+                  if (cBig) cBig.textContent = sig.bestDigit;
+                  if (cSub) cSub.textContent = `ENTER DIGIT ${sig.bestDigit}`;
+                  if (toast) {
+                    toast.textContent = `⚡ ${sig.label} READY • ENTER DIGIT ${sig.bestDigit} (${sig.confidence}%)`;
+                    toast.style.display = 'block';
+                  }
+                  if (btn) {
+                    btn.disabled = false;
+                    btn.style.opacity = '1';
+                    btn.textContent = `⚡ ENTER ${sig.label} • DIGIT ${sig.bestDigit} (${sig.confidence}%)`;
+                  }
+                  const autoOn = document.getElementById('dmAutoBtn')?.textContent.includes('ON');
+                  if (autoOn) sendO2U7Order('AUTO');
+                }
+              } else if (m.msg_type === 'proposal_open_contract' && m.proposal_open_contract?.is_sold) {
+                const prof = Number(m.proposal_open_contract.profit || 0);
+                if (prof >= 0) { netWins++; lossStreak = 0; }
+                else { netWins--; lossStreak++; }
+                const autoBtn = document.getElementById('dmAutoBtn');
+                if (autoBtn?.textContent.includes('ON') && (netWins >= 4 || lossStreak >= 2)) {
+                  window.dmToggleAuto();
+                  const log = document.getElementById('dmTradeLog');
+                  if (log) log.textContent = `AUTO STOPPED (${netWins >= 4 ? '+4 NET WINS' : '2 LOSS STOP'})`;
+                }
+              }
+            } catch (_) {}
+          });
+        }
+      }
+    } catch (_) {}
+    return rawSend.apply(this, arguments);
+  };
+})();
+</script>
 
 </body>
 </html>
