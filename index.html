@@ -2046,6 +2046,86 @@ setTimeout(refreshLiveBalance, 1500);
   }
 })();
 </script>
+ <script>
+(function () {
+  const TARGET_CONF = 70;
+  let activeWs = null;
+  let firing = false;
+
+  // Clean payout caption (removes "3W/3L = Profit" and updates with stake)
+  function updateCleanPayout() {
+    const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
+    const payout = (stake * 2.35).toFixed(2);
+    document.querySelectorAll('div, p, span').forEach((el) => {
+      if (el.children.length === 0 && el.textContent.includes('Stake') && el.textContent.includes('Payout')) {
+        el.textContent = `$${stake.toFixed(2)} Stake → ~$${payout} Payout (+135.0%)`;
+      }
+    });
+  }
+  updateCleanPayout();
+  document.getElementById('dmStake')?.addEventListener('input', updateCleanPayout);
+
+  function sendOverUnderOrder(sourceLabel) {
+    if (firing || !activeWs || activeWs.readyState !== 1) return;
+    const pct = parseInt(document.getElementById('dmCenterBig')?.textContent, 10) || 0;
+    const zone = document.getElementById('dmCenterTop')?.textContent || '';
+    const digit = document.getElementById('dmDigitInput')?.value || '';
+    if (pct < TARGET_CONF || (!zone.includes('OVER') && !zone.includes('UNDER'))) return;
+
+    firing = true;
+    setTimeout(() => { firing = false; }, 3500);
+
+    const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
+    const sym = document.getElementById('dmSymbol')?.value || 'R_100';
+    const isOver = zone.includes('OVER');
+    const log = document.getElementById('dmTradeLog');
+    if (log) {
+      log.style.color = '#38bdf8';
+      log.textContent = `⚡ ${sourceLabel} ${isOver ? 'OVER 5' : 'UNDER 4'} • DIGIT ${digit} ($${stake}) at ${pct}%...`;
+    }
+    WebSocket.prototype.send.call(activeWs, JSON.stringify({
+      buy: '1', price: stake,
+      parameters: { amount: stake, basis: 'stake', contract_type: isOver ? 'DIGITOVER' : 'DIGITUNDER', currency: 'USD', duration: 1, duration_unit: 't', underlying_symbol: sym, barrier: isOver ? '5' : '4' }
+    }));
+  }
+
+  window.dmFireMatch = () => sendOverUnderOrder('MANUAL');
+
+  const rawSend = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (data) {
+    try {
+      const p = JSON.parse(data);
+      if (p.ticks && !p.ticks_history) {
+        activeWs = this;
+        if (!this._patchedListener) {
+          this._patchedListener = true;
+          this.addEventListener('message', (ev) => {
+            try {
+              const m = JSON.parse(ev.data);
+              if (m.msg_type === 'tick') {
+                const pct = parseInt(document.getElementById('dmCenterBig')?.textContent, 10) || 0;
+                const zone = document.getElementById('dmCenterTop')?.textContent || '';
+                const digit = document.getElementById('dmDigitInput')?.value || '';
+                const btn = document.getElementById('dmFireBtn');
+                if (btn && pct >= TARGET_CONF && (zone.includes('OVER') || zone.includes('UNDER'))) {
+                  btn.disabled = false;
+                  btn.style.opacity = '1';
+                  btn.textContent = `⚡ ENTER ${zone.includes('OVER') ? 'OVER 5' : 'UNDER 4'} • DIGIT ${digit} (${pct}%)`;
+                }
+                const autoOn = document.getElementById('dmAutoBtn')?.textContent.includes('ON');
+                if (autoOn) sendOverUnderOrder('AUTO');
+              }
+            } catch (_) {}
+          });
+        }
+      }
+    } catch (_) {}
+    return rawSend.apply(this, arguments);
+  };
+})();
+</script>
+
+
 </body>
 </html>
 
