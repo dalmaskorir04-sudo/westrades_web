@@ -1713,6 +1713,14 @@ setTimeout(refreshLiveBalance, 1500);
     hookedWs: null
   };
 
+  function setTradeLog(text, color = '#94a3b8') {
+    const log = document.getElementById('dmTradeLog');
+    if (log) {
+      log.style.color = color;
+      log.textContent = text;
+    }
+  }
+
   window.dmToggleVoice = () => {
     ouState.voice = !ouState.voice;
     const vb = document.getElementById('dmVoiceBtn');
@@ -1721,14 +1729,21 @@ setTimeout(refreshLiveBalance, 1500);
 
   window.dmToggleAuto = () => {
     ouState.auto = !ouState.auto;
-    if (ouState.auto) {
-      ouState.netWins = 0;
-      ouState.lossStreak = 0;
-    }
     const ab = document.getElementById('dmAutoBtn');
     if (ab) {
       ab.textContent = ouState.auto ? 'AUTO: ON' : 'AUTO: OFF';
       ab.className = ouState.auto ? 'dm-btn dm-btn-red' : 'dm-btn dm-btn-blue';
+    }
+    if (ouState.auto) {
+      ouState.netWins = 0;
+      ouState.lossStreak = 0;
+      ouState.inFlight = false;
+      setTradeLog('🤖 AUTO ARMED • Will execute automatically at ≥80% confidence', '#38bdf8');
+      if (!ouState.hookedWs || ouState.hookedWs.readyState !== 1) {
+        if (typeof window.dmConnectStream === 'function') window.dmConnectStream();
+      }
+    } else {
+      setTradeLog('AUTO STOPPED', '#94a3b8');
     }
   };
 
@@ -1919,11 +1934,12 @@ setTimeout(refreshLiveBalance, 1500);
 
   window.dmFireMatch = () => {
     if (!ouState.hookedWs || ouState.hookedWs.readyState !== 1) {
+      setTradeLog('⚠️ Reconnecting scanner socket...', '#f59e0b');
       if (typeof window.dmConnectStream === 'function') window.dmConnectStream();
       return;
     }
     if (!ouState.signal || !ouState.signal.ready) {
-      alert('Wait until scan confidence reaches at least 80% before entering.');
+      setTradeLog('⏳ Waiting for ≥80% confidence...', '#94a3b8');
       return;
     }
     const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
@@ -1931,6 +1947,8 @@ setTimeout(refreshLiveBalance, 1500);
 
     ouState.inFlight = true;
     setTimeout(() => { ouState.inFlight = false; }, 3500);
+
+    setTradeLog(`⚡ Sending ${ouState.signal.label} ($${stake}) on ${symbol}...`, '#38bdf8');
 
     ouState.hookedWs.send(JSON.stringify({
       buy: '1',
@@ -1948,6 +1966,47 @@ setTimeout(refreshLiveBalance, 1500);
     }));
   };
 
+  function attachScannerHandlers(ws) {
+    if (ws._ouAttached) return;
+    ws._ouAttached = true;
+    ouState.hookedWs = ws;
+
+    const origSend = ws.send.bind(ws);
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.msg_type === 'tick' && msg.tick) {
+          processNewTick(msg.tick);
+        } else if (msg.msg_type === 'buy' && msg.buy) {
+          setTradeLog(`Contract #${msg.buy.contract_id} placed | Waiting 1 tick...`, '#34d399');
+          origSend(JSON.stringify({ proposal_open_contract: 1, contract_id: msg.buy.contract_id, subscribe: 1 }));
+        } else if (msg.msg_type === 'proposal_open_contract' && msg.proposal_open_contract) {
+          const poc = msg.proposal_open_contract;
+          if (poc.is_sold) {
+            ouState.inFlight = false;
+            const p = Number(poc.profit || 0);
+            setTradeLog(`${p >= 0 ? 'WIN' : 'LOSS'}: ${p >= 0 ? '+' : ''}$${p.toFixed(2)}`, p >= 0 ? '#34d399' : '#f87171');
+            if (p >= 0) {
+              ouState.netWins++;
+              ouState.lossStreak = 0;
+            } else {
+              ouState.netWins--;
+              ouState.lossStreak++;
+            }
+            if (ouState.auto && (ouState.netWins >= 3 || ouState.lossStreak >= 4)) {
+              window.dmToggleAuto();
+              setTradeLog(`AUTO STOPPED (${ouState.netWins >= 3 ? '+3 NET WINS' : '4 LOSS LIMIT'})`, '#f59e0b');
+            }
+            if (typeof refreshLiveBalance === 'function') refreshLiveBalance();
+          }
+        } else if (msg.error) {
+          ouState.inFlight = false;
+          setTradeLog(`Deriv Error: ${msg.error.message}`, '#f87171');
+        }
+      } catch (_) {}
+    };
+  }
+
   const origConnect = window.dmConnectStream;
   if (typeof origConnect === 'function') {
     window.dmConnectStream = async function () {
@@ -1963,72 +2022,33 @@ setTimeout(refreshLiveBalance, 1500);
     ws.send = function (data) {
       try {
         const parsed = JSON.parse(data);
-               if (parsed.ticks && !parsed.ticks_history) {
-          ouState.hookedWs = ws;
-          ws.onmessage = (ev) => {
-            try {
-              const msg = JSON.parse(ev.data);
-              if (msg.msg_type === 'tick' && msg.tick) {
-                processNewTick(msg.tick);
-              } else if (msg.msg_type === 'buy' && msg.buy) {
-                const log = document.getElementById('dmTradeLog');
-                if (log) {
-                  log.style.color = '#34d399';
-                  log.textContent = `Contract #${msg.buy.contract_id} placed | Waiting 1 tick...`;
-                }
-                origSend(JSON.stringify({ proposal_open_contract: 1, contract_id: msg.buy.contract_id, subscribe: 1 }));
-              } else if (msg.msg_type === 'proposal_open_contract' && msg.proposal_open_contract) {
-                const poc = msg.proposal_open_contract;
-                if (poc.is_sold) {
-                  ouState.inFlight = false;
-                  const p = Number(poc.profit || 0);
-                  const log = document.getElementById('dmTradeLog');
-                  if (log) {
-                    log.style.color = p >= 0 ? '#34d399' : '#f87171';
-                    log.textContent = `${p >= 0 ? 'WIN' : 'LOSS'}: ${p >= 0 ? '+' : ''}$${p.toFixed(2)}`;
-                  }
-                  if (p >= 0) {
-                    ouState.netWins++;
-                    ouState.lossStreak = 0;
-                  } else {
-                    ouState.netWins--;
-                    ouState.lossStreak++;
-                  }
-                  if (ouState.auto && (ouState.netWins >= 3 || ouState.lossStreak >= 4)) {
-                    window.dmToggleAuto();
-                    if (log) log.textContent += ` • AUTO STOPPED (${ouState.netWins >= 3 ? '+3 NET WINS' : '4 LOSS LIMIT'})`;
-                  }
-                  if (typeof refreshLiveBalance === 'function') refreshLiveBalance();
-                }
-              } else if (msg.error) {
-                ouState.inFlight = false;
-                const log = document.getElementById('dmTradeLog');
-                if (log) {
-                  log.style.color = '#f87171';
-                  log.textContent = `Error: ${msg.error.message}`;
-                }
-              }
-            } catch (_) {}
-          };
+        if (parsed.ticks && !parsed.ticks_history) {
+          attachScannerHandlers(ws);
         }
       } catch (_) {}
       return origSend(data);
     };
+    if (typeof url === 'string' && (url.includes('otp') || url.includes('options'))) {
+      setTimeout(() => attachScannerHandlers(ws), 0);
+    }
     return ws;
   };
   window.WebSocket.prototype = NativeWebSocket.prototype;
+
+  const origToggleModal = window.dmToggleModal;
+  if (typeof origToggleModal === 'function') {
+    window.dmToggleModal = function (open) {
+      origToggleModal.apply(this, arguments);
+      if (open && (!ouState.hookedWs || ouState.hookedWs.readyState !== 1)) {
+        if (typeof window.dmConnectStream === 'function') window.dmConnectStream();
+      }
+    };
+  }
 })();
 </script>
- 
 </body>
-</html>     
+</html>
 
-
-
- 
-
-
- 
 
 
 
