@@ -2324,6 +2324,22 @@ setTimeout(refreshLiveBalance, 1500);
   };
 })();
 </script>
+<script>
+(function () {
+  // Restore clean native WebSocket constructor so chart ticks_history streams load normally
+  const BrokenWS = window.WebSocket;
+  window.WebSocket = function (url, protocols) {
+    const ws = protocols ? new BrokenWS(url, protocols) : new BrokenWS(url);
+    // Clear the aggressive URL-based scanner hook from chart sockets
+    if (typeof url === 'string' && !url.includes('otp')) {
+      ws.onmessage = null;
+    }
+    return ws;
+  };
+  window.WebSocket.prototype = BrokenWS.prototype;
+  if (typeof connectRealDeriv === 'function') setTimeout(connectRealDeriv, 300);
+})();
+</script>
 
 </body>
 </html>
