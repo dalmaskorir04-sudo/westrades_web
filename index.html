@@ -1884,7 +1884,7 @@ window.dmConnectStream = async function () {
 
           const log = document.getElementById('dmTradeLog');
           log.style.color = profit >= 0 ? '#10b981' : '#ef4444';
-          log.textContent = `${profit >= 0 ? 'WIN' : 'LOSS'}: ${profit >= 0 ? '+' : '-'}$${Math.abs(profit).toFixed(2)} (Exit: ${poc.exit_tick_display_value})`;
+     log.textContent = `${profit >= 0 ? 'WIN' : 'LOSS'}: ${profit >= 0 ? '+' : '-'}$${Math.abs(profit).toFixed(2)} (Exit: ${poc.exit_tick_value || poc.sell_spot_display_value || '-'})`;     
 
           if (typeof refreshLiveBalance === 'function') refreshLiveBalance();
 
@@ -1928,9 +1928,21 @@ window.dmConnectStream = async function () {
     modal.style.overflowY = 'auto';
     modal.classList.add('open');
     const closeBtn = modal.querySelector('button[onclick*="dmToggleModal(false)"]');
-    if (closeBtn) closeBtn.style.display = 'none';
-    const mainScreen = document.getElementById('mainScreen');
-    const nav = mainScreen ? mainScreen.querySelector('.nav') : null;
+ if (closeBtn) closeBtn.style.display = 'none';
+    const balEl = document.getElementById('balTxt');
+    const card = modal.querySelector('.dm-card');
+    if (balEl && card) {
+      const balBar = document.createElement('div');
+      balBar.style.cssText = 'display:flex; justify-content:space-between; align-items:center; background:#090d16; border:1px solid #1f2937; border-radius:8px; padding:6px 10px; margin-bottom:8px;';
+      balBar.innerHTML = '<span style="font-size:10px; font-weight:800; color:#94a3b8;">AVAILABLE FUNDS</span>';
+      balEl.style.fontSize = '14px';
+      balEl.style.fontWeight = '900';
+      balEl.style.color = '#10b981';
+      balBar.appendChild(balEl);
+      card.insertBefore(balBar, card.firstChild);
+    }
+    const mainScreen = document.getElementById('mainScreen');   
+const nav = mainScreen ? mainScreen.querySelector('.nav') : null;
     if (mainScreen && nav) mainScreen.insertBefore(modal, nav);
   }
   const origOpenView = window.openView;
@@ -1942,6 +1954,7 @@ window.dmConnectStream = async function () {
 })();
 
 if (typeof connectRealDeriv === 'function') setTimeout(connectRealDeriv, 300);
+setTimeout(() => { if (localStorage.getItem('wt_oauth_tok') || (typeof apiTok !== 'undefined' && apiTok)) window.dmConnectStream(); }, 900);
 </script>
 </body>
 </html>
