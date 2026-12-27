@@ -1377,990 +1377,569 @@ setTimeout(refreshLiveBalance, 1500);
   }
 </style>
 
-<button id="dmFloatBtn" onclick="dmToggleModal(true)">🎯 DIGIT MATCHES</button>
+<button id="dmFloatBtn" onclick="dmToggleModal(true)">🎯 OVER/UNDER RADAR</button>
 
 <div id="dmModal">
-  <div class="dm-card">
-    <div class="dm-row" style="margin-bottom:10px;">
+  <div class="dm-card" style="max-height:94dvh; overflow-y:auto;">
+    <div class="dm-row" style="margin-bottom:8px;">
       <div>
-        <div style="font-size:14px; font-weight:900; color:#38bdf8;">WESTRADES • MATCHES SCANNER</div>
+        <div style="font-size:14px; font-weight:900; color:#38bdf8;">WESTRADES • MULTI-VOLATILITY RADAR</div>
         <div id="dmFeedStatus" style="font-size:11px; color:#94a3b8;">● TAP START NEW SCAN</div>
       </div>
       <button class="dm-btn dm-btn-red" onclick="dmToggleModal(false)">✕ CLOSE</button>
     </div>
 
-    <div class="dm-row" style="margin-bottom:10px;">
+    <div class="dm-row" style="margin-bottom:8px;">
       <button class="dm-btn dm-btn-blue" style="flex:1;" onclick="dmConnectStream()">START NEW SCAN</button>
       <button id="dmVoiceBtn" class="dm-btn" style="flex:1;" onclick="dmToggleVoice()">VOICE OFF</button>
       <button class="dm-btn" style="flex:1;" onclick="dmResetScan(false)">RESET</button>
     </div>
 
-    <div class="dm-row" style="font-size:11px; color:#94a3b8; font-weight:700;">
-      <span style="color:#10b981;">● LIVE NUMBER MATRIX ONLINE</span>
-      <span id="dmScanPct">SCAN COMPLETION 0%</span>
+    <div style="background:#090d16; border:1px solid #1f2937; border-radius:8px; padding:7px; margin-bottom:8px;">
+      <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:800; color:#94a3b8; margin-bottom:5px;">
+        <span>📡 5-MARKET AUTO-RADAR (BEST SETUP LOCK)</span>
+        <span id="dmScanPct" style="color:#10b981;">WARMING UP</span>
+      </div>
+      <div id="dmRadarBar" style="display:grid; grid-template-columns:repeat(5, 1fr); gap:4px;"></div>
     </div>
 
     <div id="dmRing">
       <div id="dmCenter">
-        <span id="dmCenterTop" style="font-size:9px; letter-spacing:1px; color:#bae6fd;">SCANNING</span>
-        <span id="dmCenterBig" style="font-size:36px; font-weight:900; line-height:1.05;">0%</span>
-        <span id="dmCenterSub" style="font-size:10px; color:#e0f2fe;">2-TICK ENGINE</span>
+        <span id="dmCenterTop" style="font-size:9px; letter-spacing:1px; color:#bae6fd;">READY</span>
+        <span id="dmCenterBig" style="font-size:34px; font-weight:900; line-height:1.05;">0%</span>
+        <span id="dmCenterSub" style="font-size:10px; color:#e0f2fe;">OVER 2 / UNDER 7</span>
       </div>
     </div>
 
-    <div id="dmToast">Signal completed</div>
-    <div id="dmTape" style="display:flex; gap:4px; background:#090d16; padding:7px; border-radius:8px; border:1px solid #1f2937; margin-bottom:10px; min-height:32px;"></div>
+    <div id="dmToast">Signal ready</div>
+    <div id="dmTape" style="display:flex; gap:4px; background:#090d16; padding:6px; border-radius:8px; border:1px solid #1f2937; margin-bottom:8px; min-height:30px;"></div>
 
-    <div style="background:#090d16; border:1px solid #1f2937; border-radius:10px; padding:10px; margin-bottom:10px;">
-      <div style="font-size:11px; font-weight:800; color:#38bdf8; margin-bottom:6px;">TWO-TICK CAPTURE • Live Confirmation Channel</div>
-      <div class="dm-row">
-        <div style="flex:1; background:#111827; padding:7px; border-radius:8px; text-align:center;">
-          <div style="font-size:9px; color:#94a3b8;">TICK ONE</div>
-          <div id="dmTick1" style="font-size:14px; font-weight:800;">-</div>
+    <div style="background:#090d16; border:1px solid #1f2937; border-radius:10px; padding:8px; margin-bottom:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <span style="font-size:10px; font-weight:800; color:#94a3b8;">SESSION P&L: <strong id="dmSessionPnL" style="color:#10b981; font-size:12px;">+$0.00</strong></span>
+        <span id="dmSessionWL" style="font-size:10px; font-weight:800; color:#cbd5e1;">W: 0 | L: 0</span>
+        <button type="button" onclick="dmResetSession()" style="background:#1e293b; color:#94a3b8; font-size:9px; padding:3px 7px; border-radius:5px;">RESET P&L</button>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:5px;">
+        <div>
+          <label style="font-size:9px; color:#94a3b8; font-weight:700;">BASE ($)</label>
+          <input id="dmBaseStake" type="number" value="10" min="0.35" step="0.5" onchange="dmSyncBaseStake()" style="width:100%; padding:6px; border-radius:6px; background:#111827; color:#fff; border:1px solid #263244; font-size:12px;" />
         </div>
-        <div style="flex:1; background:#111827; padding:7px; border-radius:8px; text-align:center;">
-          <div style="font-size:9px; color:#94a3b8;">TICK TWO</div>
-          <div id="dmTick2" style="font-size:14px; font-weight:800;">-</div>
+        <div>
+          <label style="font-size:9px; color:#94a3b8; font-weight:700;">ACTIVE ($)</label>
+          <input id="dmStake" type="number" value="10" min="0.35" step="0.5" style="width:100%; padding:6px; border-radius:6px; background:#111827; color:#38bdf8; font-weight:800; border:1px solid #263244; font-size:12px;" />
+        </div>
+        <div>
+          <label style="font-size:9px; color:#94a3b8; font-weight:700;">REC MULT</label>
+          <input id="dmRecMult" type="number" value="1.5" min="1.0" max="3.0" step="0.1" style="width:100%; padding:6px; border-radius:6px; background:#111827; color:#f59e0b; font-weight:800; border:1px solid #263244; font-size:12px;" />
+        </div>
+        <div>
+          <label style="font-size:9px; color:#94a3b8; font-weight:700;">TP ($)</label>
+          <input id="dmTakeProfit" type="number" value="15" min="1" step="1" style="width:100%; padding:6px; border-radius:6px; background:#111827; color:#10b981; font-weight:800; border:1px solid #263244; font-size:12px;" />
         </div>
       </div>
     </div>
 
-    <div class="dm-row" style="margin-bottom:10px;">
+    <div class="dm-row" style="margin-bottom:8px;">
       <div style="flex:1;">
-        <label style="font-size:10px; color:#94a3b8; font-weight:700;">INDEX</label>
-        <select id="dmSymbol" onchange="dmConnectStream()" style="width:100%; padding:8px; border-radius:8px; background:#090d16; color:#fff; border:1px solid #263244;">
+        <label style="font-size:9px; color:#94a3b8; font-weight:700;">ACTIVE RADAR INDEX</label>
+        <select id="dmSymbol" onchange="dmManualSymbolSwitch()" style="width:100%; padding:7px; border-radius:8px; background:#090d16; color:#fff; border:1px solid #263244; font-size:12px;">
           <option value="R_100">Volatility 100 (R_100)</option>
-          <option value="1HZ75V">Volatility 75 (1s)</option>
-          <option value="1HZ100V">Volatility 100 (1s)</option>
+          <option value="R_75">Volatility 75 (R_75)</option>
+          <option value="R_50">Volatility 50 (R_50)</option>
+          <option value="R_25">Volatility 25 (R_25)</option>
           <option value="R_10">Volatility 10 (R_10)</option>
         </select>
       </div>
-      <div style="width:90px;">
-        <label style="font-size:10px; color:#94a3b8; font-weight:700;">STAKE ($)</label>
-        <input id="dmStake" type="number" value="10" min="0.35" step="0.5" style="width:100%; padding:8px; border-radius:8px; background:#090d16; color:#fff; border:1px solid #263244;" />
-      </div>
-      <div style="width:75px;">
-        <label style="font-size:10px; color:#94a3b8; font-weight:700;">DIGIT</label>
-        <input id="dmDigitInput" type="number" value="8" min="0" max="9" style="width:100%; padding:8px; border-radius:8px; background:#090d16; color:#38bdf8; font-weight:900; border:1px solid #38bdf8;" />
+      <div style="width:70px;">
+        <label style="font-size:9px; color:#94a3b8; font-weight:700;">DIGIT</label>
+        <input id="dmDigitInput" type="number" value="8" min="0" max="9" readonly style="width:100%; padding:7px; border-radius:8px; background:#090d16; color:#38bdf8; font-weight:900; border:1px solid #38bdf8; font-size:12px; text-align:center;" />
       </div>
     </div>
 
     <div class="dm-row">
-      <button id="dmFireBtn" class="dm-btn dm-btn-green" style="flex:1.4; padding:12px; font-size:13px;" onclick="dmFireMatch()">⚡ RUN MATCH (DIGIT 8)</button>
-      <button id="dmAutoBtn" class="dm-btn dm-btn-blue" style="flex:1; padding:12px;" onclick="dmToggleAuto()">AUTO: OFF</button>
+      <button id="dmFireBtn" class="dm-btn dm-btn-green" style="flex:1.4; padding:11px; font-size:12px;" onclick="dmFireMatch()">⏳ WARMING RADAR...</button>
+      <button id="dmAutoBtn" class="dm-btn dm-btn-blue" style="flex:1; padding:11px; font-size:12px;" onclick="dmToggleAuto()">AUTO: OFF</button>
     </div>
-    <div id="dmTradeLog" style="margin-top:8px; font-size:11px; color:#94a3b8; text-align:center;">$10.00 Stake → ~$89.29 Payout (+792.9%)</div>
-  </div>
- </div>
-<script>
-(function() {
-  const dm = { ws: null, buffer: [], target: 50, t1: null, t2: null, digit: 8, voice: false, auto: false, locked: false };
+    <div id="dmTradeLog" style="margin-top:6px; font-size:11px; color:#94a3b8; text-align:center;">Base $10.00 • Polite 1.5x Recovery • TP $15</div>
 
+    <div style="margin-top:8px; background:#090d16; border:1px solid #1f2937; border-radius:8px; padding:7px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+        <strong style="font-size:10px; color:#94a3b8;">📜 SCANNER TRADE HISTORY</strong>
+        <span style="font-size:9px; color:#64748b;">Max 2 Recovery Steps • 2-Loss Auto-Stop</span>
+      </div>
+      <div id="dmHistBox" style="max-height:110px; overflow-y:auto; font-size:11px; color:#cbd5e1;">
+        <div style="color:#64748b; text-align:center; padding:6px;">No scanner trades yet</div>
+      </div>
+    </div>
+  </div>
+</div>
+ <script>
+const SYMBOLS = new Array('R_100', 'R_75', 'R_50', 'R_25', 'R_10');
+const SHORT_NAMES = { R_100: 'V100', R_75: 'V75', R_50: 'V50', R_25: 'V25', R_10: 'V10' };
+const TARGET_CONF = 75;
+
+const dm = {
+  ws: null,
+  ping: null,
+  reconnectTimer: null,
+  buffers: { R_100: new Array(), R_75: new Array(), R_50: new Array(), R_25: new Array(), R_10: new Array() },
+  signals: {},
+  activeSym: 'R_100',
+  voice: false,
+  auto: false,
+  inFlight: false,
+  cooldownTicks: 0,
+  waveArmed: true,
+  recoveryStep: 0,
+  lossStreak: 0,
+  wins: 0,
+  losses: 0,
+  sessionPnL: 0,
+  history: new Array()
+};
+
+(function initRadarVisuals() {
   const ring = document.getElementById('dmRing');
   for (let d = 0; d < 10; d++) {
     const ang = (d * 36 - 90) * (Math.PI / 180);
-    const x = 120 + 96 * Math.cos(ang) - 19;
-    const y = 120 + 96 * Math.sin(ang) - 19;
     const el = document.createElement('div');
     el.className = 'dm-node';
     el.id = `dmNode${d}`;
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
+    el.style.left = `${120 + 96 * Math.cos(ang) - 19}px`;
+    el.style.top = `${120 + 96 * Math.sin(ang) - 19}px`;
     el.innerHTML = `<span>${d}</span><span id="dmPct${d}" style="font-size:8px;color:#94a3b8;">0%</span>`;
-    el.onclick = () => dmSelectDigit(d);
     ring.appendChild(el);
   }
 
-  function dmSelectDigit(d) {
-    dm.digit = d;
-    document.getElementById('dmDigitInput').value = d;
-    document.getElementById('dmFireBtn').textContent = `⚡ RUN MATCH (DIGIT ${d})`;
-    for (let i = 0; i < 10; i++) {
-      document.getElementById(`dmNode${i}`).classList.toggle('active', i === d);
-    }
-  }
+  const radarBar = document.getElementById('dmRadarBar');
+  SYMBOLS.forEach(sym => {
+    const pill = document.createElement('div');
+    pill.id = `dmPill_${sym}`;
+    pill.style.cssText = 'background:#111827; border:1px solid #1f2937; border-radius:6px; padding:4px 2px; text-align:center; cursor:pointer;';
+    pill.innerHTML = `<div style="font-size:9px; font-weight:800; color:#94a3b8;">${SHORT_NAMES[sym]}</div><div id="dmPillPct_${sym}" style="font-size:11px; font-weight:900; color:#e2e8f0;">--%</div>`;
+    pill.onclick = () => {
+      dm.activeSym = sym;
+      document.getElementById('dmSymbol').value = sym;
+      renderActiveMarket();
+    };
+    radarBar.appendChild(pill);
+  });
+})();
 
-  document.getElementById('dmDigitInput').addEventListener('input', (e) => {
-    const v = parseInt(e.target.value, 10);
-    if (v >= 0 && v <= 9) dmSelectDigit(v);
+function evaluateOver2Under7(buf) {
+  if (buf.length < 20) return { ready: false, confidence: 0, label: 'WAIT', contractType: 'DIGITOVER', barrier: '2', bestDigit: 8 };
+  const last25 = buf.slice(-25);
+  const last12 = buf.slice(-12);
+  const t1 = buf[buf.length - 2];
+  const t2 = buf[buf.length - 1];
+
+  const low25 = last25.filter(d => d <= 2).length / last25.length * 100;
+  const low12 = last12.filter(d => d <= 2).length / last12.length * 100;
+  let overScore = 0;
+  if (low25 <= 16) overScore += 35; else if (low25 <= 22) overScore += 22;
+  if (low12 <= 10) overScore += 30; else if (low12 <= 18) overScore += 18;
+  if (t1 >= 3 && t2 >= 3) overScore += 20;
+  if (t2 >= 4) overScore += 10;
+
+  const high25 = last25.filter(d => d >= 7).length / last25.length * 100;
+  const high12 = last12.filter(d => d >= 7).length / last12.length * 100;
+  let underScore = 0;
+  if (high25 <= 16) underScore += 35; else if (high25 <= 22) underScore += 22;
+  if (high12 <= 10) underScore += 30; else if (high12 <= 18) underScore += 18;
+  if (t1 <= 6 && t2 <= 6) underScore += 20;
+  if (t2 <= 5) underScore += 10;
+
+  const pickOver = overScore >= underScore;
+  const conf = Math.min(96, pickOver ? overScore : underScore);
+  const candidates = pickOver ? new Array(4, 5, 6, 7, 8) : new Array(1, 2, 3, 4, 5);
+  let bestDigit = candidates[0], topCount = -1;
+  candidates.forEach(d => {
+    const c = last25.filter(x => x === d).length;
+    if (c > topCount) { topCount = c; bestDigit = d; }
   });
 
-     window.dmConnectStream = async function() {
-    window.dmResetScan(true);
-    const sym = document.getElementById('dmSymbol').value || 'R_100';
-
-    if (dm.ws) {
-      try { dm.ws.close(); } catch (_) {}
-    }
-
-        const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('wt_oauth_tok') || '');
-    const appId = (typeof DERIV_APP_ID !== 'undefined' && DERIV_APP_ID) ? DERIV_APP_ID : '3526gzbayeBavd3tLAfjU';
-    const wantDemo = (typeof acct !== 'undefined') ? (acct === 'DEMO') : true;
-
-    if (!tok) {
-      document.getElementById('dmFeedStatus').textContent = '● CONNECT API TOKEN IN API TAB FIRST';
-      return;
-    }
-
-    try {
-      document.getElementById('dmFeedStatus').textContent = `● SELECTING ${wantDemo ? 'DEMO' : 'REAL'} WALLET...`;
-      const apiHost = ['api', 'derivws', 'com'].join('.');
-      const optBase = 'https:' + '//' + apiHost + '/trading/v1/options';
-      const accRes = await fetch(`${optBase}/accounts`, {
-        headers: { 'Authorization': 'Bearer ' + tok, 'Deriv-App-ID': appId }
-      });
-      const accJson = await accRes.json();
-      const list = (accJson.data && Array.isArray(accJson.data)) ? accJson.data : (accJson.accounts || []);
-      const chosen = list.find(a => wantDemo ? (a.account_type === 'demo' || /^(DOT|VRTC)/i.test(a.account_id || a.id || '')) : (a.account_type === 'real' || /^(ROT|CR)/i.test(a.account_id || a.id || ''))) || list[0];
-      const loginId = (chosen && (chosen.account_id || chosen.id)) || (typeof derivLoginId !== 'undefined' ? derivLoginId : '');
-      if (!loginId) throw new Error('No Options wallet found');
-      document.getElementById('dmFeedStatus').textContent = `● FETCHING ${sym} OTP (${loginId})...`;
-      const otpRes = await fetch(`${optBase}/accounts/${encodeURIComponent(loginId)}/otp`, {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Bearer ' + tok,
-          'Deriv-App-ID': appId,
-          'Content-Type': 'application/json'
-        }
-      });
-      const otpJson = await otpRes.json();
-      const otp = (otpJson.data && otpJson.data.otp) || otpJson.otp;
-      const wsRealUrl = (otpJson.data && otpJson.data.url) || (otp ? ('wss:' + '//' + apiHost + '/trading/v1/options/ws?otp=' + encodeURIComponent(otp)) : '');
-
-      if (!wsRealUrl) {
-        const errMsg = (otpJson.errors && otpJson.errors[0] && otpJson.errors[0].message) || otpJson.message || 'OTP failed';
-        throw new Error(errMsg);
-      }
-
-      document.getElementById('dmFeedStatus').textContent = `● CONNECTING ${sym}...`;
-      const sock = new WebSocket(wsRealUrl);
-      dm.ws = sock;
-
-      sock.onopen = () => {
-        document.getElementById('dmFeedStatus').textContent = `● STREAMING ${sym}...`;
-        sock.send(JSON.stringify({ ticks: sym, subscribe: 1 }));
-        if (dm.ping) clearInterval(dm.ping);
-        dm.ping = setInterval(() => {
-          if (sock && sock.readyState === 1) sock.send(JSON.stringify({ ping: 1 }));
-        }, 12000);
-      };
-
-      sock.onerror = () => {
-        document.getElementById('dmFeedStatus').textContent = '● SOCKET ERROR - TAP START NEW SCAN';
-      };
-
-      sock.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg.msg_type === 'tick' && msg.tick) {
-            dmOnTick(msg.tick);
-          } else if (msg.msg_type === 'buy' && msg.buy) {
-            const log = document.getElementById('dmTradeLog');
-            log.style.color = '#34d399';
-            log.textContent = `Contract #${msg.buy.contract_id} placed | Payout: $${msg.buy.payout}`;
-            sock.send(JSON.stringify({ proposal_open_contract: 1, contract_id: msg.buy.contract_id, subscribe: 1 }));
-          } else if (msg.msg_type === 'proposal_open_contract' && msg.proposal_open_contract?.is_sold) {
-            const poc = msg.proposal_open_contract;
-            const p = Number(poc.profit || 0);
-            const log = document.getElementById('dmTradeLog');
-            log.style.color = p >= 0 ? '#34d399' : '#f87171';
-            log.textContent = `${p >= 0 ? 'WIN' : 'LOSS'}: ${p >= 0 ? '+' : ''}$${p.toFixed(2)} (Exit: ${poc.exit_tick_display_value})`;
-            if (typeof refreshLiveBalance === 'function') refreshLiveBalance();
-          } else if (msg.error) {
-            const log = document.getElementById('dmTradeLog');
-            log.style.color = '#f87171';
-            log.textContent = `Error: ${msg.error.message}`;
-          }
-        } catch (_) {}
-      };
-    } catch (err) {
-      document.getElementById('dmFeedStatus').textContent = `● ${err.message || 'AUTH ERROR'}`;
-    }
+  return {
+    ready: conf >= TARGET_CONF,
+    confidence: conf,
+    label: pickOver ? 'OVER 2' : 'UNDER 7',
+    contractType: pickOver ? 'DIGITOVER' : 'DIGITUNDER',
+    barrier: pickOver ? '2' : '7',
+    bestDigit
   };
+}
 
-  function dmOnTick(tick) {
-    const sym = tick.symbol || '';
-    const dec = (sym === 'R_10' || sym === 'R_25') ? 3 : 2;
-    const digit = parseInt(Number(tick.quote).toFixed(dec).slice(-1), 10);
+function renderActiveMarket() {
+  const sym = dm.activeSym;
+  const buf = dm.buffers[sym] || new Array();
+  const sig = dm.signals[sym] || evaluateOver2Under7(buf);
 
-    document.getElementById('dmFeedStatus').textContent = `● STREAMING ${sym} (${Number(tick.quote).toFixed(dec)})`;
-
-    dm.t1 = dm.t2;
-    dm.t2 = digit;
-    document.getElementById('dmTick1').textContent = dm.t1 !== null ? `DIGIT ${dm.t1}` : '-';
-    document.getElementById('dmTick2').textContent = `DIGIT ${dm.t2}`;
-
-    dm.buffer.push(digit);
-    if (dm.buffer.length > dm.target) dm.buffer.shift();
-
-    const pct = Math.min(100, Math.round((dm.buffer.length / dm.target) * 100));
-    document.getElementById('dmScanPct').textContent = `SCAN COMPLETION ${pct}%`;
-
-    const counts = Array(10).fill(0);
-    dm.buffer.forEach(x => counts[x]++);
-    let hot = 0;
-    for (let i = 0; i < 10; i++) {
-      if (counts[i] > counts[hot]) hot = i;
-      document.getElementById(`dmPct${i}`).textContent = `${Math.round((counts[i] / dm.buffer.length) * 100)}%`;
-    }
-
-    document.getElementById('dmTape').innerHTML = dm.buffer.slice(-10).map(x =>
-      `<span style="flex:1;text-align:center;background:#111827;padding:3px 0;border-radius:4px;font-size:11px;font-weight:800;color:${x === hot ? '#38bdf8' : '#e2e8f0'};">${x}</span>`
-    ).join('');
-
-    if (pct < 100) {
-      document.getElementById('dmCenterTop').textContent = 'FINALIZING';
-      document.getElementById('dmCenterBig').textContent = `${pct}%`;
-      document.getElementById('dmCenterSub').textContent = '2-TICK ENGINE';
-      document.getElementById('dmToast').style.display = 'none';
-      dm.locked = false;
-    } else {
-      if (!dm.locked) {
-        dm.locked = true;
-        dmSelectDigit(hot);
-        const conf = Math.min(96, 82 + counts[hot]);
-        document.getElementById('dmCenterTop').textContent = 'SELECTED DIGIT';
-        document.getElementById('dmCenterBig').textContent = hot;
-        document.getElementById('dmCenterSub').textContent = `MATCHES • CONF ${conf}%`;
-        document.getElementById('dmToast').style.display = 'block';
-        if (dm.voice && 'speechSynthesis' in window) {
-          window.speechSynthesis.speak(new SpeechSynthesisUtterance(`Signal completed. Selected digit ${hot}`));
-        }
-      }
-      if (dm.auto && dm.t1 !== null && dm.t1 === dm.t2) {
-        window.dmFireMatch();
-      }
-    }
+  const counts = Array(10).fill(0);
+  buf.forEach(x => counts[x]++);
+  let hot = 0;
+  for (let i = 0; i < 10; i++) {
+    if (counts[i] > counts[hot]) hot = i;
+    const pctEl = document.getElementById(`dmPct${i}`);
+    if (pctEl) pctEl.textContent = buf.length ? `${Math.round((counts[i] / buf.length) * 100)}%` : '0%';
+    const node = document.getElementById(`dmNode${i}`);
+    if (node) node.classList.toggle('active', sig.ready && i === sig.bestDigit);
   }
 
-  window.dmToggleModal = (show) => {
-    document.getElementById('dmModal').classList.toggle('open', show);
-    if (show && (!dm.ws || dm.ws.readyState !== 1)) window.dmConnectStream();
-  };
+  document.getElementById('dmTape').innerHTML = buf.slice(-10).map(x =>
+    `<span style="flex:1;text-align:center;background:#111827;padding:3px 0;border-radius:4px;font-size:11px;font-weight:800;color:${x === hot ? '#38bdf8' : '#e2e8f0'};">${x}</span>`
+  ).join('');
 
-  window.dmResetScan = (autoStart) => {
-    dm.buffer = [];
-    dm.t1 = null;
-    dm.t2 = null;
-    dm.locked = false;
-    document.getElementById('dmToast').style.display = 'none';
-    document.getElementById('dmScanPct').textContent = 'SCAN COMPLETION 0%';
-    document.getElementById('dmCenterTop').textContent = autoStart ? 'SCANNING' : 'READY';
-    document.getElementById('dmCenterBig').textContent = '0%';
-  };
+  const cTop = document.getElementById('dmCenterTop');
+  const cBig = document.getElementById('dmCenterBig');
+  const cSub = document.getElementById('dmCenterSub');
+  const btn = document.getElementById('dmFireBtn');
+  const toast = document.getElementById('dmToast');
 
-  window.dmToggleVoice = () => {
-    dm.voice = !dm.voice;
-    document.getElementById('dmVoiceBtn').textContent = dm.voice ? 'VOICE ON' : 'VOICE OFF';
-  };
-
-  window.dmToggleAuto = () => {
-    dm.auto = !dm.auto;
-    const btn = document.getElementById('dmAutoBtn');
-    btn.textContent = dm.auto ? 'AUTO: ON' : 'AUTO: OFF';
-    btn.className = dm.auto ? 'dm-btn dm-btn-red' : 'dm-btn dm-btn-blue';
-  };
-
-  window.dmFireMatch = () => {
-    if (!dm.ws || dm.ws.readyState !== 1) { window.dmConnectStream(); return; }
-    const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('wt_oauth_tok') || '');
-    if (!tok) { alert('Link your Deriv OAuth / API Token in Settings first!'); return; }
-    const stake = parseFloat(document.getElementById('dmStake').value) || 10;
-    const symbol = document.getElementById('dmSymbol').value || 'R_100';
-    dm.ws.send(JSON.stringify({
-      buy: '1',
-      price: stake,
-      parameters: {
-        amount: stake,
-        basis: 'stake',
-        contract_type: 'DIGITMATCH',
-        currency: 'USD',
-        duration: 1,
-        duration_unit: 't',
-       underlying_symbol: symbol,
-        barrier: String(dm.digit)
-      }
-    }));
-  };
-})();
-</script>
- <script>
-(function () {
-  const floatBtn = document.getElementById('dmFloatBtn');
-  if (floatBtn) floatBtn.textContent = '🎯 OVER/UNDER SCANNER';
-
-  const fireBtnInit = document.getElementById('dmFireBtn');
-  if (fireBtnInit) {
-    fireBtnInit.textContent = '⚡ SCANNING (WAIT ≥80%)';
-    const caption = fireBtnInit.parentElement?.nextElementSibling?.nextElementSibling || fireBtnInit.parentElement?.nextElementSibling;
-    if (caption && caption.textContent.includes('792.9%')) {
-      caption.textContent = '$10.00 Stake → ~$23.50 Payout (+135.0% • 3W/3L = Profit)';
-    }
+  if (buf.length < 20) {
+    cTop.textContent = `SCANNING ${SHORT_NAMES[sym]}`;
+    cBig.textContent = `${Math.round((buf.length / 20) * 100)}%`;
+    cSub.textContent = 'COLLECTING TICKS';
+    btn.textContent = '⏳ WARMING RADAR...';
+    btn.disabled = true;
+    toast.style.display = 'none';
+    return;
   }
 
-  const ouState = {
-    buffer: [],
-    target: 50,
-    t1: null,
-    t2: null,
-    voice: false,
-    auto: false,
-    locked: false,
-    inFlight: false,
-    netWins: 0,
-    lossStreak: 0,
-    signal: null,
-    hookedWs: null
-  };
+  document.getElementById('dmDigitInput').value = sig.bestDigit;
+  if (!sig.ready) {
+    cTop.textContent = `${SHORT_NAMES[sym]} • ${sig.label}`;
+    cBig.textContent = `${sig.confidence}%`;
+    cSub.textContent = `WAIT FOR ≥${TARGET_CONF}%`;
+    btn.disabled = true;
+    btn.style.opacity = '0.6';
+    btn.textContent = `WAIT FOR ≥${TARGET_CONF}% (${sig.confidence}%)`;
+    toast.style.display = 'none';
+  } else {
+    cTop.textContent = `${SHORT_NAMES[sym]} • ${sig.label}`;
+    cBig.textContent = `${sig.confidence}%`;
+    cSub.textContent = `BEST DIGIT ${sig.bestDigit}`;
+    btn.disabled = false;
+    btn.style.opacity = '1';
+    btn.textContent = `⚡ ${SHORT_NAMES[sym]} ${sig.label} (${sig.confidence}%)`;
+    toast.textContent = `⚡ ${SHORT_NAMES[sym]} ${sig.label} READY (${sig.confidence}%)`;
+    toast.style.display = 'block';
+  }
+}
 
-  function setTradeLog(text, color = '#94a3b8') {
-    const log = document.getElementById('dmTradeLog');
-    if (log) {
-      log.style.color = color;
-      log.textContent = text;
-    }
+function dmOnTick(tick) {
+  const sym = tick.symbol || '';
+  if (!dm.buffers[sym]) return;
+
+  const dec = (sym === 'R_10' || sym === 'R_25') ? 3 : 2;
+  const digit = parseInt(Number(tick.quote).toFixed(dec).slice(-1), 10);
+
+  dm.buffers[sym].push(digit);
+  if (dm.buffers[sym].length > 50) dm.buffers[sym].shift();
+
+  const sig = evaluateOver2Under7(dm.buffers[sym]);
+  dm.signals[sym] = sig;
+
+  const pillPct = document.getElementById(`dmPillPct_${sym}`);
+  if (pillPct) {
+    pillPct.textContent = dm.buffers[sym].length < 20 ? `${dm.buffers[sym].length * 5}%` : `${sig.confidence}%`;
+    pillPct.style.color = sig.ready ? '#10b981' : '#e2e8f0';
   }
 
-  window.dmToggleVoice = () => {
-    ouState.voice = !ouState.voice;
-    const vb = document.getElementById('dmVoiceBtn');
-    if (vb) vb.textContent = ouState.voice ? 'VOICE ON' : 'VOICE OFF';
-  };
+  let bestSym = dm.activeSym;
+  let bestConf = (dm.signals[bestSym] && dm.signals[bestSym].confidence) || 0;
+  SYMBOLS.forEach(s => {
+    const sc = (dm.signals[s] && dm.signals[s].confidence) || 0;
+    if (sc > bestConf) { bestConf = sc; bestSym = s; }
+  });
 
-  window.dmToggleAuto = () => {
-    ouState.auto = !ouState.auto;
-    const ab = document.getElementById('dmAutoBtn');
-    if (ab) {
-      ab.textContent = ouState.auto ? 'AUTO: ON' : 'AUTO: OFF';
-      ab.className = ouState.auto ? 'dm-btn dm-btn-red' : 'dm-btn dm-btn-blue';
-    }
-    if (ouState.auto) {
-      ouState.netWins = 0;
-      ouState.lossStreak = 0;
-      ouState.inFlight = false;
-      setTradeLog('🤖 AUTO ARMED • Will execute automatically at ≥80% confidence', '#38bdf8');
-      if (!ouState.hookedWs || ouState.hookedWs.readyState !== 1) {
-        if (typeof window.dmConnectStream === 'function') window.dmConnectStream();
-      }
-    } else {
-      setTradeLog('AUTO STOPPED', '#94a3b8');
-    }
-  };
-
-  window.dmResetScan = (autoStart = false) => {
-    ouState.buffer = [];
-    ouState.t1 = null;
-    ouState.t2 = null;
-    ouState.locked = false;
-    ouState.signal = null;
-    ouState.inFlight = false;
-    const toast = document.getElementById('dmToast');
-    if (toast) toast.style.display = 'none';
-    const scanPct = document.getElementById('dmScanPct');
-    if (scanPct) scanPct.textContent = 'SCAN COMPLETION 0%';
-    const cTop = document.getElementById('dmCenterTop');
-    if (cTop) cTop.textContent = autoStart ? 'SCANNING' : 'READY';
-    const cBig = document.getElementById('dmCenterBig');
-    if (cBig) cBig.textContent = '0%';
-    const cSub = document.getElementById('dmCenterSub');
-    if (cSub) cSub.textContent = 'OVER 5 / UNDER 4';
-  };
-
-  function analyzeOverUnder(buffer) {
-    const last25 = buffer.slice(-25);
-    const last15 = buffer.slice(-15);
-    const t1 = buffer[buffer.length - 2];
-    const t2 = buffer[buffer.length - 1];
-
-    const isOver5 = (d) => d >= 6 && d <= 9;
-    const isUnder4 = (d) => d >= 0 && d <= 3;
-    const isNeutral = (d) => d === 4 || d === 5;
-
-    function scoreSide(predicate, candidates, label, contractType, barrier) {
-      let score = 0;
-
-      const macroPct = (buffer.filter(predicate).length / buffer.length) * 100;
-      if (macroPct >= 52) score += 35;
-      else if (macroPct >= 46) score += 25;
-      else if (macroPct >= 42) score += 10;
-
-      const microPct = (last15.filter(predicate).length / last15.length) * 100;
-      if (microPct >= 60) score += 30;
-      else if (microPct >= 53) score += 20;
-
-      const neutralPct = (last25.filter(isNeutral).length / last25.length) * 100;
-      if (neutralPct <= 12) score += 15;
-      else if (neutralPct <= 16) score += 10;
-
-      if (predicate(t1) && predicate(t2)) score += 20;
-      else if (predicate(t2) && !isNeutral(t1)) score += 10;
-
-      let bestDigit = candidates[0];
-      let topDigitScore = -1;
-      candidates.forEach((d) => {
-        const c50 = buffer.filter((x) => x === d).length;
-        const c15 = last15.filter((x) => x === d).length;
-        const doublePenalty = (t1 === d && t2 === d) ? -2 : 0;
-        const total = (c15 * 3) + c50 + doublePenalty;
-        if (total > topDigitScore) {
-          topDigitScore = total;
-          bestDigit = d;
-        }
-      });
-
-      return {
-        ready: score >= 80,
-        confidence: Math.min(score, 100),
-        label,
-        contractType,
-        barrier,
-        bestDigit
-      };
-    }
-
-    const over = scoreSide(isOver5, [6, 7, 8, 9], 'OVER 5', 'DIGITOVER', '5');
-    const under = scoreSide(isUnder4, [0, 1, 2, 3], 'UNDER 4', 'DIGITUNDER', '4');
-    return over.confidence >= under.confidence ? over : under;
+  if (bestSym !== dm.activeSym && bestConf >= TARGET_CONF && !dm.inFlight) {
+    dm.activeSym = bestSym;
+    document.getElementById('dmSymbol').value = bestSym;
   }
 
-  function highlightTargetNode(digit) {
-    const inp = document.getElementById('dmDigitInput');
-    if (inp) inp.value = digit;
-    for (let i = 0; i < 10; i++) {
-      const node = document.getElementById(`dmNode${i}`);
-      if (node) node.classList.toggle('active', i === digit);
+  SYMBOLS.forEach(s => {
+    const p = document.getElementById(`dmPill_${s}`);
+    if (p) p.style.borderColor = (s === dm.activeSym) ? '#38bdf8' : '#1f2937';
+  });
+
+  const readyCount = SYMBOLS.filter(s => dm.buffers[s].length >= 20).length;
+  document.getElementById('dmScanPct').textContent = readyCount === 5 ? '5/5 MARKETS LIVE' : `RADAR ${readyCount}/5`;
+  document.getElementById('dmFeedStatus').textContent = `● RADAR LIVE • ${SHORT_NAMES[dm.activeSym]} (${Number(tick.quote).toFixed(dec)})`;
+
+  renderActiveMarket();
+
+  if (sym !== dm.activeSym) return;
+  if (dm.cooldownTicks > 0) { dm.cooldownTicks--; return; }
+  if (sig.confidence < 65) dm.waveArmed = true;
+
+  if (dm.auto && !dm.inFlight && dm.waveArmed && sig.ready) {
+    dm.waveArmed = false;
+    dmFireMatch();
+  }
+}
+    pnlEl.textContent = `${dm.sessionPnL >= 0 ? '+' : '-'}$${Math.abs(dm.sessionPnL).toFixed(2)}`;
+  pnlEl.style.color = dm.sessionPnL >= 0 ? '#10b981' : '#ef4444';
+  document.getElementById('dmSessionWL').textContent = `W: ${dm.wins} | L: ${dm.losses}`;
+
+  const box = document.getElementById('dmHistBox');
+  if (!dm.history.length) {
+    box.innerHTML = '<div style="color:#64748b; text-align:center; padding:6px;">No scanner trades yet</div>';
+    return;
+  }
+  box.innerHTML = dm.history.map(item =>
+    `<div style="display:flex; justify-content:space-between; padding:4px 2px; border-bottom:1px solid #1e293b;"><span><strong>${item.sym}</strong> ${item.label} ($${item.stake})</span><span style="color:#64748b;">${item.time}</span><span style="font-weight:800; color:${item.profit >= 0 ? '#10b981' : '#ef4444'};">${item.profit >= 0 ? '+' : '-'}$${Math.abs(item.profit).toFixed(2)}</span></div>`
+  ).join('');
+}
+
+window.dmSyncBaseStake = () => {
+  const base = Math.max(0.35, parseFloat(document.getElementById('dmBaseStake').value) || 10);
+  dm.recoveryStep = 0;
+  document.getElementById('dmStake').value = base.toFixed(2);
+};
+
+window.dmResetSession = () => {
+  dm.sessionPnL = 0;
+  dm.wins = 0;
+  dm.losses = 0;
+  dm.lossStreak = 0;
+  dm.recoveryStep = 0;
+  dm.history = new Array();
+  dmSyncBaseStake();
+  renderSessionUI();
+};
+
+window.dmManualSymbolSwitch = () => {
+  dm.activeSym = document.getElementById('dmSymbol').value || 'R_100';
+  renderActiveMarket();
+};
+
+window.dmToggleModal = (show) => {
+  document.getElementById('dmModal').classList.toggle('open', show);
+  if (show && (!dm.ws || dm.ws.readyState !== 1)) window.dmConnectStream();
+};
+
+window.dmResetScan = (autoStart) => {
+  SYMBOLS.forEach(s => { dm.buffers[s] = new Array(); dm.signals[s] = null; });
+  dm.inFlight = false;
+  dm.cooldownTicks = 0;
+  dm.waveArmed = true;
+  document.getElementById('dmToast').style.display = 'none';
+  document.getElementById('dmCenterTop').textContent = autoStart ? 'SCANNING' : 'READY';
+  document.getElementById('dmCenterBig').textContent = '0%';
+};
+
+window.dmToggleVoice = () => {
+  dm.voice = !dm.voice;
+  document.getElementById('dmVoiceBtn').textContent = dm.voice ? 'VOICE ON' : 'VOICE OFF';
+};
+
+window.dmToggleAuto = (forceState) => {
+  dm.auto = typeof forceState === 'boolean' ? forceState : !dm.auto;
+  const btn = document.getElementById('dmAutoBtn');
+  btn.textContent = dm.auto ? 'AUTO: ON' : 'AUTO: OFF';
+  btn.className = dm.auto ? 'dm-btn dm-btn-red' : 'dm-btn dm-btn-blue';
+  if (dm.auto) {
+    dm.lossStreak = 0;
+    dm.cooldownTicks = 0;
+    dm.waveArmed = true;
+    document.getElementById('dmTradeLog').textContent = '🤖 AUTO RADAR ARMED • Waiting for ≥75% wave...';
+    if (!dm.ws || dm.ws.readyState !== 1) window.dmConnectStream();
+  }
+};
+
+window.dmFireMatch = () => {
+  if (!dm.ws || dm.ws.readyState !== 1) { window.dmConnectStream(); return; }
+  if (dm.inFlight) return;
+
+  const sig = dm.signals[dm.activeSym];
+  if (!sig || !sig.ready) return;
+
+  const stake = Math.max(0.35, parseFloat(document.getElementById('dmStake').value) || 10);
+  dm.inFlight = true;
+
+  dm.ws.send(JSON.stringify({
+    buy: '1',
+    price: stake,
+    parameters: {
+      amount: stake,
+      basis: 'stake',
+      contract_type: sig.contractType,
+      currency: 'USD',
+      duration: 1,
+      duration_unit: 't',
+      underlying_symbol: dm.activeSym,
+      barrier: sig.barrier
     }
+  }));
+};
+
+window.dmConnectStream = async function () {
+  window.dmResetScan(true);
+  if (dm.reconnectTimer) clearTimeout(dm.reconnectTimer);
+  if (dm.ws) { try { dm.ws.close(); } catch (_) {} }
+
+  const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('wt_oauth_tok') || '');
+  const appId = (typeof DERIV_APP_ID !== 'undefined' && DERIV_APP_ID) ? DERIV_APP_ID : '3526gzbayeBavd3tLAfjU';
+  const wantDemo = (typeof acct !== 'undefined') ? (acct === 'DEMO') : true;
+
+  if (!tok) {
+    document.getElementById('dmFeedStatus').textContent = '● CONNECT API TOKEN IN API TAB FIRST';
+    return;
   }
 
-  function processNewTick(tick) {
-    const sym = document.getElementById('dmSymbol')?.value || 'R_100';
-    const dec = (sym === 'R_10' || sym === 'R_25') ? 3 : 2;
-    const digit = parseInt(Number(tick.quote).toFixed(dec).slice(-1), 10);
+  try {
+    document.getElementById('dmFeedStatus').textContent = `● SELECTING ${wantDemo ? 'DEMO' : 'REAL'} WALLET...`;
+    const apiHost = new Array('api', 'derivws', 'com').join('.');
+    const optBase = 'https://' + apiHost + '/trading/v1/options';
+    const accRes = await fetch(`${optBase}/accounts`, {
+      headers: { 'Authorization': 'Bearer ' + tok, 'Deriv-App-ID': appId }
+    });
+    const accJson = await accRes.json();
+    const list = (accJson.data && Array.isArray(accJson.data)) ? accJson.data : (accJson.accounts || new Array());
+    const chosen = list.find(a => wantDemo ? (a.account_type === 'demo' || /^(DOT|VRTC)/i.test(a.account_id || a.id || '')) : (a.account_type === 'real' || /^(ROT|CR)/i.test(a.account_id || a.id || ''))) || list[0];
+    const loginId = (chosen && (chosen.account_id || chosen.id)) || (typeof derivLoginId !== 'undefined' ? derivLoginId : '');
+    if (!loginId) throw new Error('No Options wallet found');
 
-    const statusEl = document.getElementById('dmFeedStatus');
-    if (statusEl) statusEl.textContent = `● STREAMING ${sym} (${Number(tick.quote).toFixed(dec)})`;
+    document.getElementById('dmFeedStatus').textContent = `● FETCHING OTP (${loginId})...`;
+    const otpRes = await fetch(`${optBase}/accounts/${encodeURIComponent(loginId)}/otp`, {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + tok, 'Deriv-App-ID': appId, 'Content-Type': 'application/json' }
+    });
+    const otpJson = await otpRes.json();
+    const otp = (otpJson.data && otpJson.data.otp) || otpJson.otp;
+    const wsRealUrl = (otpJson.data && otpJson.data.url) || (otp ? ('wss://' + apiHost + '/trading/v1/options/ws?otp=' + encodeURIComponent(otp)) : '');
+    if (!wsRealUrl) throw new Error('OTP failed');
 
-    ouState.t1 = ouState.t2;
-    ouState.t2 = digit;
-    const t1El = document.getElementById('dmTick1');
-    const t2El = document.getElementById('dmTick2');
-    if (t1El) t1El.textContent = ouState.t1 !== null ? `DIGIT ${ouState.t1}` : '-';
-    if (t2El) t2El.textContent = `DIGIT ${ouState.t2}`;
+    const sock = new WebSocket(wsRealUrl);
+    dm.ws = sock;
 
-    ouState.buffer.push(digit);
-    if (ouState.buffer.length > ouState.target) ouState.buffer.shift();
+    sock.onopen = () => {
+      document.getElementById('dmFeedStatus').textContent = '● 5-VOLATILITY RADAR STREAMING...';
+      SYMBOLS.forEach(s => sock.send(JSON.stringify({ ticks: s, subscribe: 1 })));
+      if (dm.ping) clearInterval(dm.ping);
+      dm.ping = setInterval(() => {
+        if (sock && sock.readyState === 1) sock.send(JSON.stringify({ ping: 1 }));
+      }, 12000);
+    };
 
-    const pct = Math.min(100, Math.round((ouState.buffer.length / ouState.target) * 100));
-    const scanPct = document.getElementById('dmScanPct');
-    if (scanPct) scanPct.textContent = `SCAN COMPLETION ${pct}%`;
+    sock.onerror = () => {
+      document.getElementById('dmFeedStatus').textContent = '● SOCKET INTERRUPTED - RECONNECTING...';
+      dm.inFlight = false;
+      dm.reconnectTimer = setTimeout(() => {
+        if (document.getElementById('dmModal').classList.contains('open')) window.dmConnectStream();
+      }, 3000);
+    };
 
-    const counts = Array(10).fill(0);
-    ouState.buffer.forEach((x) => counts[x]++);
-    for (let i = 0; i < 10; i++) {
-      const pEl = document.getElementById(`dmPct${i}`);
-      if (pEl) pEl.textContent = `${Math.round((counts[i] / ouState.buffer.length) * 100)}%`;
-    }
-
-    const tape = document.getElementById('dmTape');
-    if (tape) {
-      tape.innerHTML = ouState.buffer.slice(-10).map((d) =>
-        `<span style="flex:1;text-align:center;background:#111827;padding:3px 0;border-radius:4px;font-size:11px;font-weight:800;color:${d >= 6 ? '#34d399' : (d <= 3 ? '#38bdf8' : '#64748b')};">${d}</span>`
-      ).join('');
-    }
-
-    const fireBtn = document.getElementById('dmFireBtn');
-    const cTop = document.getElementById('dmCenterTop');
-    const cBig = document.getElementById('dmCenterBig');
-    const cSub = document.getElementById('dmCenterSub');
-    const toast = document.getElementById('dmToast');
-
-    if (ouState.buffer.length < 25) {
-      const calPct = Math.round((ouState.buffer.length / 25) * 100);
-      if (cTop) cTop.textContent = 'CALIBRATING';
-      if (cBig) cBig.textContent = `${calPct}%`;
-      if (cSub) cSub.textContent = 'OVER 5 / UNDER 4';
-      if (toast) toast.style.display = 'none';
-      if (fireBtn) {
-        fireBtn.disabled = true;
-        fireBtn.style.opacity = '0.55';
-        fireBtn.textContent = `SCANNING (${ouState.buffer.length}/25)...`;
-      }
-      ouState.locked = false;
-      ouState.signal = null;
-      return;
-    }
-
-    const sig = analyzeOverUnder(ouState.buffer);
-    ouState.signal = sig;
-    highlightTargetNode(sig.bestDigit);
-
-    if (!sig.ready) {
-      ouState.locked = false;
-      if (cTop) cTop.textContent = `${sig.label} • DIGIT ${sig.bestDigit}`;
-      if (cBig) cBig.textContent = `${sig.confidence}%`;
-      if (cSub) cSub.textContent = 'WAIT FOR ≥80%';
-      if (toast) toast.style.display = 'none';
-      if (fireBtn) {
-        fireBtn.disabled = true;
-        fireBtn.style.opacity = '0.55';
-        fireBtn.textContent = `WAIT FOR ≥80% (${sig.confidence}%)`;
-      }
-    } else {
-      if (cTop) cTop.textContent = `${sig.label} (${sig.confidence}%)`;
-      if (cBig) cBig.textContent = sig.bestDigit;
-      if (cSub) cSub.textContent = `ENTER DIGIT ${sig.bestDigit}`;
-      if (toast) {
-        toast.textContent = `⚡ ${sig.label} READY • ENTER DIGIT ${sig.bestDigit} (${sig.confidence}% CONFIDENCE)`;
-        toast.style.display = 'block';
-      }
-      if (fireBtn) {
-        fireBtn.disabled = false;
-        fireBtn.style.opacity = '1';
-        fireBtn.textContent = `⚡ ENTER ${sig.label} • DIGIT ${sig.bestDigit} (${sig.confidence}%)`;
-      }
-
-      if (!ouState.locked) {
-        ouState.locked = true;
-        if (ouState.voice && 'speechSynthesis' in window) {
-          window.speechSynthesis.speak(new SpeechSynthesisUtterance(`Signal ready. ${sig.label}, digit ${sig.bestDigit}, confidence ${sig.confidence} percent.`));
-        }
-      }
-
-      if (ouState.auto && !ouState.inFlight) {
-        window.dmFireMatch();
-      }
-    }
-  }
-
-  window.dmFireMatch = () => {
-    if (!ouState.hookedWs || ouState.hookedWs.readyState !== 1) {
-      setTradeLog('⚠️ Reconnecting scanner socket...', '#f59e0b');
-      if (typeof window.dmConnectStream === 'function') window.dmConnectStream();
-      return;
-    }
-    if (!ouState.signal || !ouState.signal.ready) {
-      setTradeLog('⏳ Waiting for ≥80% confidence...', '#94a3b8');
-      return;
-    }
-    const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
-    const symbol = document.getElementById('dmSymbol')?.value || 'R_100';
-
-    ouState.inFlight = true;
-    setTimeout(() => { ouState.inFlight = false; }, 3500);
-
-    setTradeLog(`⚡ Sending ${ouState.signal.label} ($${stake}) on ${symbol}...`, '#38bdf8');
-
-    ouState.hookedWs.send(JSON.stringify({
-      buy: '1',
-      price: stake,
-      parameters: {
-        amount: stake,
-        basis: 'stake',
-        contract_type: ouState.signal.contractType,
-        currency: 'USD',
-        duration: 1,
-        duration_unit: 't',
-        underlying_symbol: symbol,
-        barrier: ouState.signal.barrier
-      }
-    }));
-  };
-
-  function attachScannerHandlers(ws) {
-    if (ws._ouAttached) return;
-    ws._ouAttached = true;
-    ouState.hookedWs = ws;
-
-    const origSend = ws.send.bind(ws);
-    ws.onmessage = (ev) => {
+    sock.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.msg_type === 'tick' && msg.tick) {
-          processNewTick(msg.tick);
+          dmOnTick(msg.tick);
         } else if (msg.msg_type === 'buy' && msg.buy) {
-          setTradeLog(`Contract #${msg.buy.contract_id} placed | Waiting 1 tick...`, '#34d399');
-          origSend(JSON.stringify({ proposal_open_contract: 1, contract_id: msg.buy.contract_id, subscribe: 1 }));
-        } else if (msg.msg_type === 'proposal_open_contract' && msg.proposal_open_contract) {
+          const log = document.getElementById('dmTradeLog');
+          log.style.color = '#38bdf8';
+          log.textContent = `Contract #${msg.buy.contract_id} placed • Payout: $${msg.buy.payout}`;
+          sock.send(JSON.stringify({ proposal_open_contract: 1, contract_id: msg.buy.contract_id, subscribe: 1 }));
+        } else if (msg.msg_type === 'proposal_open_contract' && msg.proposal_open_contract && msg.proposal_open_contract.is_sold) {
+          dm.inFlight = false;
           const poc = msg.proposal_open_contract;
-          if (poc.is_sold) {
-            ouState.inFlight = false;
-            const p = Number(poc.profit || 0);
-            setTradeLog(`${p >= 0 ? 'WIN' : 'LOSS'}: ${p >= 0 ? '+' : ''}$${p.toFixed(2)}`, p >= 0 ? '#34d399' : '#f87171');
-            if (p >= 0) {
-              ouState.netWins++;
-              ouState.lossStreak = 0;
+          const profit = Number(poc.profit || 0);
+          const stakeUsed = Number(poc.buy_price || 0);
+          const baseStake = Math.max(0.35, parseFloat(document.getElementById('dmBaseStake').value) || 10);
+          const recMult = Math.max(1.0, parseFloat(document.getElementById('dmRecMult').value) || 1.5);
+          const tpTarget = Math.max(1, parseFloat(document.getElementById('dmTakeProfit').value) || 15);
+
+          dm.sessionPnL = +(dm.sessionPnL + profit).toFixed(2);
+
+          if (profit >= 0) {
+            dm.wins++;
+            dm.lossStreak = 0;
+            dm.recoveryStep = 0;
+            dm.cooldownTicks = 1;
+            document.getElementById('dmStake').value = baseStake.toFixed(2);
+          } else {
+            dm.losses++;
+            dm.lossStreak++;
+            dm.cooldownTicks = 4;
+            if (dm.recoveryStep < 2) {
+              dm.recoveryStep++;
+              document.getElementById('dmStake').value = (stakeUsed * recMult).toFixed(2);
             } else {
-              ouState.netWins--;
-              ouState.lossStreak++;
+              dm.recoveryStep = 0;
+              document.getElementById('dmStake').value = baseStake.toFixed(2);
             }
-            if (ouState.auto && (ouState.netWins >= 3 || ouState.lossStreak >= 4)) {
-              window.dmToggleAuto();
-              setTradeLog(`AUTO STOPPED (${ouState.netWins >= 3 ? '+3 NET WINS' : '4 LOSS LIMIT'})`, '#f59e0b');
+          }
+
+          dm.history.unshift({
+            sym: SHORT_NAMES[poc.underlying] || poc.underlying || SHORT_NAMES[dm.activeSym],
+            label: poc.contract_type === 'DIGITOVER' ? 'OVER 2' : 'UNDER 7',
+            stake: stakeUsed.toFixed(2),
+            profit,
+            time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+          });
+          if (dm.history.length > 20) dm.history.pop();
+          renderSessionUI();
+
+          const log = document.getElementById('dmTradeLog');
+          log.style.color = profit >= 0 ? '#10b981' : '#ef4444';
+          log.textContent = `${profit >= 0 ? 'WIN' : 'LOSS'}: ${profit >= 0 ? '+' : '-'}$${Math.abs(profit).toFixed(2)} (Exit: ${poc.exit_tick_display_value})`;
+
+          if (typeof refreshLiveBalance === 'function') refreshLiveBalance();
+
+          if (dm.auto) {
+            if (dm.sessionPnL >= tpTarget) {
+              window.dmToggleAuto(false);
+              log.style.color = '#10b981';
+              log.textContent = `🎯 AUTO STOPPED • TAKE PROFIT REACHED (+$${dm.sessionPnL.toFixed(2)})`;
+            } else if (dm.lossStreak >= 2) {
+              window.dmToggleAuto(false);
+              log.style.color = '#f59e0b';
+              log.textContent = `🛑 AUTO STOPPED • 2-LOSS SAFETY CAP HIT`;
             }
-            if (typeof refreshLiveBalance === 'function') refreshLiveBalance();
           }
         } else if (msg.error) {
-          ouState.inFlight = false;
-          setTradeLog(`Deriv Error: ${msg.error.message}`, '#f87171');
+          dm.inFlight = false;
+          const log = document.getElementById('dmTradeLog');
+          log.style.color = '#ef4444';
+         log.textContent = `Error: ${msg.error.message}`;
         }
       } catch (_) {}
     };
+  } catch (err) {
+    document.getElementById('dmFeedStatus').textContent = `● ${err.message || 'AUTH ERROR'}`;
   }
+};
 
-  const origConnect = window.dmConnectStream;
-  if (typeof origConnect === 'function') {
-    window.dmConnectStream = async function () {
-      window.dmResetScan(true);
-      await origConnect.apply(this, arguments);
-    };
+(function dockRadarAsMainTerminal() {
+  const vt = document.getElementById('viewTrade');
+  const modal = document.getElementById('dmModal');
+  const floatBtn = document.getElementById('dmFloatBtn');
+  if (vt) vt.style.display = 'none';
+  if (floatBtn) floatBtn.style.display = 'none';
+  if (modal) {
+    modal.style.position = 'static';
+    modal.style.inset = 'auto';
+    modal.style.zIndex = '1';
+    modal.style.background = 'transparent';
+    modal.style.padding = '0';
+    modal.style.maxHeight = 'calc(100dvh - 115px)';
+    modal.style.overflowY = 'auto';
+    modal.classList.add('open');
+    const closeBtn = modal.querySelector('button[onclick*="dmToggleModal(false)"]');
+    if (closeBtn) closeBtn.style.display = 'none';
+    const mainScreen = document.getElementById('mainScreen');
+    const nav = mainScreen ? mainScreen.querySelector('.nav') : null;
+    if (mainScreen && nav) mainScreen.insertBefore(modal, nav);
   }
-
-  const NativeWebSocket = window.WebSocket;
-  window.WebSocket = function (url, protocols) {
-    const ws = protocols ? new NativeWebSocket(url, protocols) : new NativeWebSocket(url);
-    const origSend = ws.send.bind(ws);
-    ws.send = function (data) {
-      try {
-        const parsed = JSON.parse(data);
-        if (parsed.ticks && !parsed.ticks_history) {
-          attachScannerHandlers(ws);
-        }
-      } catch (_) {}
-      return origSend(data);
-    };
-    if (typeof url === 'string' && (url.includes('otp') || url.includes('options'))) {
-      setTimeout(() => attachScannerHandlers(ws), 0);
-    }
-    return ws;
-  };
-  window.WebSocket.prototype = NativeWebSocket.prototype;
-
-  const origToggleModal = window.dmToggleModal;
-  if (typeof origToggleModal === 'function') {
-    window.dmToggleModal = function (open) {
-      origToggleModal.apply(this, arguments);
-      if (open && (!ouState.hookedWs || ouState.hookedWs.readyState !== 1)) {
-        if (typeof window.dmConnectStream === 'function') window.dmConnectStream();
-      }
-    };
-  }
-})();
-</script>
- <script>
-(function () {
-  const TARGET_CONF = 70;
-  let activeWs = null;
-  let firing = false;
-
-  // Clean payout caption (removes "3W/3L = Profit" and updates with stake)
-  function updateCleanPayout() {
-    const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
-    const payout = (stake * 2.35).toFixed(2);
-    document.querySelectorAll('div, p, span').forEach((el) => {
-      if (el.children.length === 0 && el.textContent.includes('Stake') && el.textContent.includes('Payout')) {
-        el.textContent = `$${stake.toFixed(2)} Stake → ~$${payout} Payout (+135.0%)`;
-      }
-    });
-  }
-  updateCleanPayout();
-  document.getElementById('dmStake')?.addEventListener('input', updateCleanPayout);
-
-  function sendOverUnderOrder(sourceLabel) {
-    if (firing || !activeWs || activeWs.readyState !== 1) return;
-    const pct = parseInt(document.getElementById('dmCenterBig')?.textContent, 10) || 0;
-    const zone = document.getElementById('dmCenterTop')?.textContent || '';
-    const digit = document.getElementById('dmDigitInput')?.value || '';
-    if (pct < TARGET_CONF || (!zone.includes('OVER') && !zone.includes('UNDER'))) return;
-
-    firing = true;
-    setTimeout(() => { firing = false; }, 3500);
-
-    const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
-    const sym = document.getElementById('dmSymbol')?.value || 'R_100';
-    const isOver = zone.includes('OVER');
-    const log = document.getElementById('dmTradeLog');
-    if (log) {
-      log.style.color = '#38bdf8';
-      log.textContent = `⚡ ${sourceLabel} ${isOver ? 'OVER 5' : 'UNDER 4'} • DIGIT ${digit} ($${stake}) at ${pct}%...`;
-    }
-    WebSocket.prototype.send.call(activeWs, JSON.stringify({
-      buy: '1', price: stake,
-      parameters: { amount: stake, basis: 'stake', contract_type: isOver ? 'DIGITOVER' : 'DIGITUNDER', currency: 'USD', duration: 1, duration_unit: 't', underlying_symbol: sym, barrier: isOver ? '5' : '4' }
-    }));
-  }
-
-  window.dmFireMatch = () => sendOverUnderOrder('MANUAL');
-
-  const rawSend = WebSocket.prototype.send;
-  WebSocket.prototype.send = function (data) {
-    try {
-      const p = JSON.parse(data);
-      if (p.ticks && !p.ticks_history) {
-        activeWs = this;
-        if (!this._patchedListener) {
-          this._patchedListener = true;
-          this.addEventListener('message', (ev) => {
-            try {
-              const m = JSON.parse(ev.data);
-              if (m.msg_type === 'tick') {
-                const pct = parseInt(document.getElementById('dmCenterBig')?.textContent, 10) || 0;
-                const zone = document.getElementById('dmCenterTop')?.textContent || '';
-                const digit = document.getElementById('dmDigitInput')?.value || '';
-                const btn = document.getElementById('dmFireBtn');
-                if (btn && pct >= TARGET_CONF && (zone.includes('OVER') || zone.includes('UNDER'))) {
-                  btn.disabled = false;
-                  btn.style.opacity = '1';
-                  btn.textContent = `⚡ ENTER ${zone.includes('OVER') ? 'OVER 5' : 'UNDER 4'} • DIGIT ${digit} (${pct}%)`;
-                }
-                const autoOn = document.getElementById('dmAutoBtn')?.textContent.includes('ON');
-                if (autoOn) sendOverUnderOrder('AUTO');
-              }
-            } catch (_) {}
-          });
-        }
-      }
-    } catch (_) {}
-    return rawSend.apply(this, arguments);
+  const origOpenView = window.openView;
+  window.openView = function (v) {
+    if (typeof origOpenView === 'function') origOpenView(v);
+    if (vt) vt.style.display = 'none';
+    if (modal) modal.style.display = (v === 'Trade') ? 'flex' : 'none';
   };
 })();
+
+if (typeof connectRealDeriv === 'function') setTimeout(connectRealDeriv, 300);
 </script>
-
-<script>
-(function () {
-  const TARGET_CONF = 70;
-  let activeWs = null;
-  let firing = false;
-  let netWins = 0;
-  let lossStreak = 0;
-  let o2u7Buffer = [];
-
-  // Update payout caption to ~39% (+$3.90 on $10 stake)
-  function updateCleanPayout() {
-    const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
-    const payout = (stake * 1.39).toFixed(2);
-    document.querySelectorAll('div, p, span').forEach((el) => {
-      if (el.children.length === 0 && el.textContent.includes('Stake') && el.textContent.includes('Payout')) {
-        el.textContent = `$${stake.toFixed(2)} Stake → ~$${payout} Payout (+39.0% • 70% Win Zone)`;
-      }
-    });
-  }
-  updateCleanPayout();
-  document.getElementById('dmStake')?.addEventListener('input', updateCleanPayout);
-
-  function evaluateOver2Under7(buf) {
-    const last25 = buf.slice(-25);
-    const last15 = buf.slice(-15);
-    const t1 = buf[buf.length - 2];
-    const t2 = buf[buf.length - 1];
-
-    const isOver2 = (d) => d >= 3 && d <= 9;   // 70% zone (7 digits)
-    const isUnder7 = (d) => d >= 0 && d <= 6;  // 70% zone (7 digits)
-
-    function scoreSide(predicate, loseDigits, candidates, label, contractType, barrier) {
-      let score = 0;
-
-      // 1. 50-tick dominance (35 pts, baseline is 70%)
-      const macroPct = (buf.filter(predicate).length / buf.length) * 100;
-      if (macroPct >= 76) score += 35;
-      else if (macroPct >= 72) score += 25;
-      else if (macroPct >= 68) score += 15;
-
-      // 2. 15-tick momentum (30 pts)
-      const microPct = (last15.filter(predicate).length / last15.length) * 100;
-      if (microPct >= 80) score += 30;
-      else if (microPct >= 73) score += 20;
-
-      // 3. Losing tail suppression in last 25 ticks (15 pts, baseline is 30%)
-      const losePct = (last25.filter((d) => loseDigits.includes(d)).length / last25.length) * 100;
-      if (losePct <= 20) score += 15;
-      else if (losePct <= 26) score += 10;
-
-      // 4. Two-tick confirmation (20 pts)
-      if (predicate(t1) && predicate(t2)) score += 20;
-      else if (predicate(t2)) score += 10;
-
-      // Pick strongest anchor digit inside the 7-digit winning zone
-      let bestDigit = candidates[0];
-      let topScore = -1;
-      candidates.forEach((d) => {
-        const c50 = buf.filter((x) => x === d).length;
-        const c15 = last15.filter((x) => x === d).length;
-        const total = (c15 * 3) + c50;
-        if (total > topScore) {
-          topScore = total;
-          bestDigit = d;
-        }
-      });
-
-      return {
-        ready: score >= TARGET_CONF,
-        confidence: Math.min(score, 100),
-        label,
-        contractType,
-        barrier,
-        bestDigit
-      };
-    }
-
-    const over2 = scoreSide(isOver2, [0, 1, 2], [4, 5, 6, 7, 8], 'OVER 2', 'DIGITOVER', '2');
-    const under7 = scoreSide(isUnder7, [7, 8, 9], [1, 2, 3, 4, 5], 'UNDER 7', 'DIGITUNDER', '7');
-    return over2.confidence >= under7.confidence ? over2 : under7;
-  }
-
-  let currentO2U7 = null;
-
-  function sendO2U7Order(sourceLabel) {
-    if (firing || !activeWs || activeWs.readyState !== 1) return;
-    if (!currentO2U7 || !currentO2U7.ready) return;
-
-    firing = true;
-    setTimeout(() => { firing = false; }, 3500);
-
-    const stake = parseFloat(document.getElementById('dmStake')?.value) || 10;
-    const sym = document.getElementById('dmSymbol')?.value || 'R_100';
-    const log = document.getElementById('dmTradeLog');
-    if (log) {
-      log.style.color = '#38bdf8';
-      log.textContent = `⚡ ${sourceLabel} ${currentO2U7.label} • DIGIT ${currentO2U7.bestDigit} ($${stake}) at ${currentO2U7.confidence}%...`;
-    }
-    WebSocket.prototype.send.call(activeWs, JSON.stringify({
-      buy: '1', price: stake,
-      parameters: {
-        amount: stake,
-        basis: 'stake',
-        contract_type: currentO2U7.contractType,
-        currency: 'USD',
-        duration: 1,
-        duration_unit: 't',
-        underlying_symbol: sym,
-        barrier: currentO2U7.barrier
-      }
-    }));
-  }
-
-  window.dmFireMatch = () => sendO2U7Order('MANUAL');
-
-  const rawSend = WebSocket.prototype.send;
-  WebSocket.prototype.send = function (data) {
-    try {
-      const p = JSON.parse(data);
-      if (p.ticks && !p.ticks_history) {
-        activeWs = this;
-        o2u7Buffer = [];
-        netWins = 0;
-        lossStreak = 0;
-        if (!this._o2u7Attached) {
-          this._o2u7Attached = true;
-          this.addEventListener('message', (ev) => {
-            try {
-              const m = JSON.parse(ev.data);
-              if (m.msg_type === 'tick' && m.tick) {
-                const sym = document.getElementById('dmSymbol')?.value || 'R_100';
-                const dec = (sym === 'R_10' || sym === 'R_25') ? 3 : 2;
-                const d = parseInt(Number(m.tick.quote).toFixed(dec).slice(-1), 10);
-                o2u7Buffer.push(d);
-                if (o2u7Buffer.length > 50) o2u7Buffer.shift();
-                if (o2u7Buffer.length < 20) return;
-
-                const sig = evaluateOver2Under7(o2u7Buffer);
-                currentO2U7 = sig;
-
-                const cTop = document.getElementById('dmCenterTop');
-                const cBig = document.getElementById('dmCenterBig');
-                const cSub = document.getElementById('dmCenterSub');
-                const inp = document.getElementById('dmDigitInput');
-                const btn = document.getElementById('dmFireBtn');
-                const toast = document.getElementById('dmToast');
-
-                if (inp) inp.value = sig.bestDigit;
-                for (let i = 0; i < 10; i++) {
-                  const node = document.getElementById(`dmNode${i}`);
-                  if (node) node.classList.toggle('active', i === sig.bestDigit);
-                }
-
-                if (!sig.ready) {
-                  if (cTop) cTop.textContent = `${sig.label} • DIGIT ${sig.bestDigit}`;
-                  if (cBig) cBig.textContent = `${sig.confidence}%`;
-                  if (cSub) cSub.textContent = `WAIT FOR ≥${TARGET_CONF}%`;
-                  if (toast) toast.style.display = 'none';
-                  if (btn) {
-                    btn.disabled = true;
-                    btn.style.opacity = '0.55';
-                    btn.textContent = `WAIT FOR ≥${TARGET_CONF}% (${sig.confidence}%)`;
-                  }
-                } else {
-                  if (cTop) cTop.textContent = `${sig.label} (${sig.confidence}%)`;
-                  if (cBig) cBig.textContent = sig.bestDigit;
-                  if (cSub) cSub.textContent = `ENTER DIGIT ${sig.bestDigit}`;
-                  if (toast) {
-                    toast.textContent = `⚡ ${sig.label} READY • ENTER DIGIT ${sig.bestDigit} (${sig.confidence}%)`;
-                    toast.style.display = 'block';
-                  }
-                  if (btn) {
-                    btn.disabled = false;
-                    btn.style.opacity = '1';
-                    btn.textContent = `⚡ ENTER ${sig.label} • DIGIT ${sig.bestDigit} (${sig.confidence}%)`;
-                  }
-                  const autoOn = document.getElementById('dmAutoBtn')?.textContent.includes('ON');
-                  if (autoOn) sendO2U7Order('AUTO');
-                }
-              } else if (m.msg_type === 'proposal_open_contract' && m.proposal_open_contract?.is_sold) {
-                const prof = Number(m.proposal_open_contract.profit || 0);
-                if (prof >= 0) { netWins++; lossStreak = 0; }
-                else { netWins--; lossStreak++; }
-                const autoBtn = document.getElementById('dmAutoBtn');
-                if (autoBtn?.textContent.includes('ON') && (netWins >= 4 || lossStreak >= 2)) {
-                  window.dmToggleAuto();
-                  const log = document.getElementById('dmTradeLog');
-                  if (log) log.textContent = `AUTO STOPPED (${netWins >= 4 ? '+4 NET WINS' : '2 LOSS STOP'})`;
-                }
-              }
-            } catch (_) {}
-          });
-        }
-      }
-    } catch (_) {}
-    return rawSend.apply(this, arguments);
-  };
-})();
-</script>
-<script>
-(function () {
-  // Restore clean native WebSocket constructor so chart ticks_history streams load normally
-  const BrokenWS = window.WebSocket;
-  window.WebSocket = function (url, protocols) {
-    const ws = protocols ? new BrokenWS(url, protocols) : new BrokenWS(url);
-    // Clear the aggressive URL-based scanner hook from chart sockets
-    if (typeof url === 'string' && !url.includes('otp')) {
-      ws.onmessage = null;
-    }
-    return ws;
-  };
-  window.WebSocket.prototype = BrokenWS.prototype;
-  if (typeof connectRealDeriv === 'function') setTimeout(connectRealDeriv, 300);
-})();
-</script>
-
 </body>
 </html>
-
-
-
-
-
-
- 
-
-
- 
-
-
-
- 
-
-
-         
-
- 
-
-  
