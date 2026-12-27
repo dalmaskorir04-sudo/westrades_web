@@ -1677,7 +1677,9 @@ function dmOnTick(tick) {
     dmFireMatch();
   }
 }
-    pnlEl.textContent = `${dm.sessionPnL >= 0 ? '+' : '-'}$${Math.abs(dm.sessionPnL).toFixed(2)}`;
+   function renderSessionUI() {
+  const pnlEl = document.getElementById('dmSessionPnL');
+  pnlEl.textContent = `${dm.sessionPnL >= 0 ? '+' : '-'}$${Math.abs(dm.sessionPnL).toFixed(2)}`;
   pnlEl.style.color = dm.sessionPnL >= 0 ? '#10b981' : '#ef4444';
   document.getElementById('dmSessionWL').textContent = `W: ${dm.wins} | L: ${dm.losses}`;
 
