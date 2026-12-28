@@ -1636,7 +1636,35 @@ function dmOnTick(tick) {
   dm.buffers[sym].push(digit);
   if (dm.buffers[sym].length > 50) dm.buffers[sym].shift();
 
-  const sig = evaluateOver2Under7(dm.buffers[sym]);
+  const buf = dm.buffers[sym];
+        const counts = Array(10).fill(0);
+        buf.forEach(d => counts[d]++);
+        const len = Math.max(1, buf.length);
+        const pcts = counts.map(c => Math.round((c / len) * 100));
+
+        let highStreak = 0;
+        for (let i = buf.length - 1; i >= 0 && buf[i] >= 5; i--) highStreak++;
+        let lowStreak = 0;
+        for (let i = buf.length - 1; i >= 0 && buf[i] <= 4; i--) lowStreak++;
+
+        let bestLowDigit = 0, bestHighDigit = 5;
+        for (let d = 1; d <= 4; d++) if (counts[d] > counts[bestLowDigit]) bestLowDigit = d;
+        for (let d = 6; d <= 9; d++) if (counts[d] > counts[bestHighDigit]) bestHighDigit = d;
+
+        const isUnder5 = highStreak >= lowStreak;
+        const streak = isUnder5 ? highStreak : lowStreak;
+        const conf = buf.length < 20 ? 0 : (streak < 3 ? 50 + streak * 8 : Math.min(96, 55 + streak * 10));
+
+        const sig = {
+          contractType: isUnder5 ? 'DIGITUNDER' : 'DIGITOVER',
+          barrier: isUnder5 ? '5' : '4',
+          label: isUnder5 ? 'UNDER 5' : 'OVER 4',
+          bestDigit: isUnder5 ? bestLowDigit : bestHighDigit,
+          confidence: conf,
+          ready: buf.length >= 20 && streak >= 3 && conf >= 80,
+          counts,
+          pcts
+        };
   dm.signals[sym] = sig;
 
   const pillPct = document.getElementById(`dmPillPct_${sym}`);
@@ -1887,7 +1915,7 @@ window.dmConnectStream = async function () {
           } else {
           dm.losses++;
           dm.lossStreak++;
-          dm.cooldownTicks = 1;
+          dm.cooldownTicks = 6;
           dm.recoveryStep++;
           document.getElementById('dmStake').value = (stakeUsed * recMult).toFixed(2);
         }
@@ -1895,7 +1923,7 @@ window.dmConnectStream = async function () {
         const rawSym = poc.underlying_symbol || poc.underlying || dm.activeSym || '';
         dm.history.unshift({
           sym: SHORT_NAMES[rawSym] || rawSym,
-          label: poc.contract_type === 'DIGITOVER' ? 'OVER 2' : 'UNDER 7',
+          label: poc.contract_type === 'DIGITOVER' ? 'OVER 4' : 'UNDER 5',
           stake: stakeUsed.toFixed(2),
           profit,
           time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
