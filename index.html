@@ -1753,8 +1753,13 @@ window.dmToggleAuto = (forceState) => {
     if (!dm.ws || dm.ws.readyState !== 1) window.dmConnectStream();
   }
 };
-
 window.dmFireMatch = () => {
+        const tpBox = document.getElementById('dmTp') || document.getElementById('dmTakeProfit');
+        const tpVal = parseFloat(tpBox?.value);
+        if (dm.auto && !isNaN(tpVal) && tpVal > 0 && dm.sessionPnl >= tpVal) {
+          window.dmToggleAuto(false);
+          return;
+        }
         if (!dm.ws || dm.ws.readyState !== 1) { window.dmConnectStream(); return; }
         if (dm.inFlight) return;
 
@@ -1887,8 +1892,9 @@ window.dmConnectStream = async function () {
           document.getElementById('dmStake').value = (stakeUsed * recMult).toFixed(2);
         }
 
+        const rawSym = poc.underlying_symbol || poc.underlying || dm.activeSym || '';
         dm.history.unshift({
-          sym: SHORT_NAMES[poc.underlying] || poc.underlying || SHORT_NAMES[dm.activeSymbol],
+          sym: SHORT_NAMES[rawSym] || rawSym,
           label: poc.contract_type === 'DIGITOVER' ? 'OVER 2' : 'UNDER 7',
           stake: stakeUsed.toFixed(2),
           profit,
@@ -1898,16 +1904,16 @@ window.dmConnectStream = async function () {
         renderSessionUI();
 
         const log = document.getElementById('dmTradeLog');
-        log.style.color = profit >= 0 ? '#10b981' : '#ef4444';
-        log.textContent = `${profit >= 0 ? 'WIN' : 'LOSS'}: ${profit >= 0 ? '+' : '-'}$${Math.abs(profit).toFixed(2)} (Exit: ${poc.exit_tick_display_value || '-'})`;
-
-        if (sock && sock.readyState === 1) sock.send(JSON.stringify({ balance: 1 }));
-
         if (dm.auto && dm.sessionPnl >= tpTarget) {
           window.dmToggleAuto(false);
           log.style.color = '#10b981';
           log.textContent = `🎯 AUTO STOPPED • TAKE PROFIT REACHED (+$${dm.sessionPnl.toFixed(2)})`;
-  }
+        } else if (!log.textContent.includes('TAKE PROFIT REACHED')) {
+          log.style.color = profit >= 0 ? '#10b981' : '#ef4444';
+          log.textContent = `${profit >= 0 ? 'WIN' : 'LOSS'}: ${profit >= 0 ? '+' : '-'}$${Math.abs(profit).toFixed(2)} (Exit: ${poc.exit_tick_display_value || '-'})`;
+        }
+
+        if (sock && sock.readyState === 1) sock.send(JSON.stringify({ balance: 1 }));
         } else if (msg.error) {
           dm.inFlight = false;
           const log = document.getElementById('dmTradeLog');
