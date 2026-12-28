@@ -1880,45 +1880,34 @@ window.dmConnectStream = async function () {
             dm.cooldownTicks = 1;
             document.getElementById('dmStake').value = baseStake.toFixed(2);
           } else {
-            dm.losses++;
-            dm.lossStreak++;
-            dm.cooldownTicks = 4;
-            if (dm.recoveryStep < 2) {
-              dm.recoveryStep++;
-              document.getElementById('dmStake').value = (stakeUsed * recMult).toFixed(2);
-            } else {
-              dm.recoveryStep = 0;
-              document.getElementById('dmStake').value = baseStake.toFixed(2);
-            }
-          }
+          dm.losses++;
+          dm.lossStreak++;
+          dm.cooldownTicks = 1;
+          dm.recoveryStep++;
+          document.getElementById('dmStake').value = (stakeUsed * recMult).toFixed(2);
+        }
 
-          dm.history.unshift({
-            sym: SHORT_NAMES[poc.underlying] || poc.underlying || SHORT_NAMES[dm.activeSym],
-            label: poc.contract_type === 'DIGITOVER' ? 'OVER 2' : 'UNDER 7',
-            stake: stakeUsed.toFixed(2),
-            profit,
-            time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-          });
-          if (dm.history.length > 20) dm.history.pop();
-          renderSessionUI();
+        dm.history.unshift({
+          sym: SHORT_NAMES[poc.underlying] || poc.underlying || SHORT_NAMES[dm.activeSymbol],
+          label: poc.contract_type === 'DIGITOVER' ? 'OVER 2' : 'UNDER 7',
+          stake: stakeUsed.toFixed(2),
+          profit,
+          time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        });
+        if (dm.history.length > 20) dm.history.pop();
+        renderSessionUI();
 
-          const log = document.getElementById('dmTradeLog');
-          log.style.color = profit >= 0 ? '#10b981' : '#ef4444';
-     log.textContent = `${profit >= 0 ? 'WIN' : 'LOSS'}: ${profit >= 0 ? '+' : '-'}$${Math.abs(profit).toFixed(2)} (Exit: ${poc.exit_tick_value || poc.sell_spot_display_value || '-'})`;     
+        const log = document.getElementById('dmTradeLog');
+        log.style.color = profit >= 0 ? '#10b981' : '#ef4444';
+        log.textContent = `${profit >= 0 ? 'WIN' : 'LOSS'}: ${profit >= 0 ? '+' : '-'}$${Math.abs(profit).toFixed(2)} (Exit: ${poc.exit_tick_display_value || '-'})`;
 
-  if (sock && sock.readyState === 1) sock.send(JSON.stringify({ balance: 1 }));        
+        if (sock && sock.readyState === 1) sock.send(JSON.stringify({ balance: 1 }));
 
-          if (dm.auto) {
-            if (dm.sessionPnL >= tpTarget) {
-              window.dmToggleAuto(false);
-              log.style.color = '#10b981';
-              log.textContent = `🎯 AUTO STOPPED • TAKE PROFIT REACHED (+$${dm.sessionPnL.toFixed(2)})`;
-            } else if (dm.lossStreak >= 2) {
-              window.dmToggleAuto(false);
-              log.style.color = '#f59e0b';
-              log.textContent = `🛑 AUTO STOPPED • 2-LOSS SAFETY CAP HIT`;
-            }
-          }
+        if (dm.auto && dm.sessionPnl >= tpTarget) {
+          window.dmToggleAuto(false);
+          log.style.color = '#10b981';
+          log.textContent = `🎯 AUTO STOPPED • TAKE PROFIT REACHED (+$${dm.sessionPnl.toFixed(2)})`;
+  }
         } else if (msg.error) {
           dm.inFlight = false;
           const log = document.getElementById('dmTradeLog');
