@@ -1668,14 +1668,14 @@ function dmOnTick(tick) {
 
   renderActiveMarket();
 
-  if (sym !== dm.activeSym) return;
-  if (dm.cooldownTicks > 0) { dm.cooldownTicks--; return; }
-  if (sig.confidence < 65) dm.waveArmed = true;
+if (dm.cooldownTicks > 0) {
+          if (sym === dm.activeSym) dm.cooldownTicks--;
+          return;
+        }
 
-  if (dm.auto && !dm.inFlight && dm.waveArmed && sig.ready) {
-    dm.waveArmed = false;
-    dmFireMatch();
-  }
+        if (dm.auto && !dm.inFlight && (sig.ready || sig.confidence >= 80)) {
+          dmFireMatch();
+  }  
 }
    function renderSessionUI() {
   const pnlEl = document.getElementById('dmSessionPnL');
@@ -1755,30 +1755,44 @@ window.dmToggleAuto = (forceState) => {
 };
 
 window.dmFireMatch = () => {
-  if (!dm.ws || dm.ws.readyState !== 1) { window.dmConnectStream(); return; }
-  if (dm.inFlight) return;
+        if (!dm.ws || dm.ws.readyState !== 1) { window.dmConnectStream(); return; }
+        if (dm.inFlight) return;
 
-  const sig = dm.signals[dm.activeSym];
-  if (!sig || !sig.ready) return;
+        // Find the highest-confidence market >= 80% across all 5 indices
+        let bestSym = null;
+        let bestSig = null;
+        let bestConf = 79;
 
-  const stake = Math.max(0.35, parseFloat(document.getElementById('dmStake').value) || 10);
-  dm.inFlight = true;
+        for (const [sym, s] of Object.entries(dm.signals || {})) {
+          const conf = Number(s?.confidence ?? s?.pct ?? s?.score ?? 0);
+          if (s && (s.ready || conf >= 80) && conf > bestConf) {
+            bestConf = conf;
+            bestSym = sym;
+            bestSig = s;
+          }
+        }
 
-  dm.ws.send(JSON.stringify({
-    buy: '1',
-    price: stake,
-    parameters: {
-      amount: stake,
-      basis: 'stake',
-      contract_type: sig.contractType,
-      currency: 'USD',
-      duration: 1,
-      duration_unit: 't',
-      underlying_symbol: dm.activeSym,
-      barrier: sig.barrier
-    }
-  }));
-};
+        if (!bestSig || !bestSym) return;
+        dm.activeSym = bestSym;
+
+        const stake = Math.max(0.35, parseFloat(document.getElementById('dmStake').value) || 1);
+        dm.inFlight = true;
+
+        dm.ws.send(JSON.stringify({
+          buy: '1',
+          price: stake,
+          parameters: {
+            amount: stake,
+            basis: 'stake',
+            contract_type: bestSig.contractType,
+            currency: 'USD',
+            duration: 1,
+            duration_unit: 't',
+            underlying_symbol: bestSym,
+            barrier: bestSig.barrier
+          }
+        }));
+      };
 
 window.dmConnectStream = async function () {
   window.dmResetScan(true);
