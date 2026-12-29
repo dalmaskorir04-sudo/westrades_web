@@ -1827,42 +1827,52 @@ window.dmFireMatch = () => {
         }));
       };
 
-window.dmConnectStream = async function () {
-  window.dmResetScan(true);
-  if (dm.reconnectTimer) clearTimeout(dm.reconnectTimer);
-  if (dm.ws) { try { dm.ws.close(); } catch (_) {} }
+      window.dmConnectStream = async function () {
+        if (dm.connecting) return;
+        dm.connecting = true;
+        window.dmResetScan(true);
+        if (dm.reconnectTimer) clearTimeout(dm.reconnectTimer);
+        if (dm.ws) { try { dm.ws.close(); } catch (_) {} }
 
-  const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('wt_oauth_tok') || '');
-  const appId = (typeof DERIV_APP_ID !== 'undefined' && DERIV_APP_ID) ? DERIV_APP_ID : '3526gzbayeBavd3tLAfjU';
-  const wantDemo = (typeof acct !== 'undefined') ? (acct === 'DEMO') : true;
+        const tok = (typeof apiTok !== 'undefined' && apiTok) ? apiTok : (localStorage.getItem('deriv_api_token') || '');
+        const appId = (typeof DERIV_APP_ID !== 'undefined' && DERIV_APP_ID) ? DERIV_APP_ID : '1089';
+        const wantDemo = (typeof acct !== 'undefined') ? (acct === 'DEMO') : true;
 
-  if (!tok) {
-    document.getElementById('dmFeedStatus').textContent = '● CONNECT API TOKEN IN API TAB FIRST';
-    return;
-  }
+        if (!tok) {
+          dm.connecting = false;
+          document.getElementById('dmFeedStatus').textContent = '• CONNECT API TOKEN FIRST';
+          return;
+        }
 
-  try {
-    document.getElementById('dmFeedStatus').textContent = `● SELECTING ${wantDemo ? 'DEMO' : 'REAL'} WALLET...`;
-    const apiHost = new Array('api', 'derivws', 'com').join('.');
-    const optBase = 'https://' + apiHost + '/trading/v1/options';
-    const accRes = await fetch(`${optBase}/accounts`, {
-      headers: { 'Authorization': 'Bearer ' + tok, 'Deriv-App-ID': appId }
-    });
-    const accJson = await accRes.json();
-    const list = (accJson.data && Array.isArray(accJson.data)) ? accJson.data : (accJson.accounts || new Array());
-    const chosen = list.find(a => wantDemo ? (a.account_type === 'demo' || /^(DOT|VRTC)/i.test(a.account_id || a.id || '')) : (a.account_type === 'real' || /^(ROT|CR)/i.test(a.account_id || a.id || ''))) || list[0];
-    const loginId = (chosen && (chosen.account_id || chosen.id)) || (typeof derivLoginId !== 'undefined' ? derivLoginId : '');
-    if (!loginId) throw new Error('No Options wallet found');
+        const fetchWithTimeout = (url, opts = {}, ms = 5000) => {
+          const ctrl = new AbortController();
+          const id = setTimeout(() => ctrl.abort(), ms);
+          return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(id));
+        };
 
-    document.getElementById('dmFeedStatus').textContent = `● FETCHING OTP (${loginId})...`;
-    const otpRes = await fetch(`${optBase}/accounts/${encodeURIComponent(loginId)}/otp`, {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + tok, 'Deriv-App-ID': appId, 'Content-Type': 'application/json' }
-    });
-    const otpJson = await otpRes.json();
-    const otp = (otpJson.data && otpJson.data.otp) || otpJson.otp;
-    const wsRealUrl = (otpJson.data && otpJson.data.url) || (otp ? ('wss://' + apiHost + '/trading/v1/options/ws?otp=' + encodeURIComponent(otp)) : '');
-    if (!wsRealUrl) throw new Error('OTP failed');
+        try {
+          document.getElementById('dmFeedStatus').textContent = `• SELECTING ${wantDemo ? 'DEMO' : 'REAL'} WALLET...`;
+          const apiHost = new Array('api', 'derivws', 'com').join('.');
+          const optBase = 'https://' + apiHost + '/trading/v1/options';
+          const accRes = await fetchWithTimeout(`${optBase}/accounts`, {
+            headers: { 'Authorization': 'Bearer ' + tok, 'Deriv-App-ID': appId }
+          });
+          const accJson = await accRes.json();
+          const list = (accJson.data && Array.isArray(accJson.data)) ? accJson.data : (Array.isArray(accJson) ? accJson : []);
+          const chosen = list.find(a => wantDemo ? (a.account_type === 'demo' || /^VRTC|^DOT/.test(a.account_id || a.id || '')) : (a.account_type === 'real')) || list[0];
+          const loginId = (chosen && (chosen.account_id || chosen.id)) || (typeof defaultLoginId !== 'undefined' ? defaultLoginId : '');
+          if (!loginId) throw new Error('No Options wallet found');
+
+          document.getElementById('dmFeedStatus').textContent = `• FETCHING OTP (${loginId})...`;
+          const otpRes = await fetchWithTimeout(`${optBase}/accounts/${encodeURIComponent(loginId)}/otp`, {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + tok, 'Deriv-App-ID': appId, 'Content-Type': 'application/json' }
+          });
+          const otpJson = await otpRes.json();
+          const otp = (otpJson.data && otpJson.data.otp) || otpJson.otp;
+          const wsRealUrl = (otpJson.data && otpJson.data.url) || (otp ? (`wss://${apiHost}/websockets/v3?app_id=${appId}&otp=${encodeURIComponent(otp)}`) : '');
+          if (!wsRealUrl) throw new Error('OTP failed');
+          dm.connecting = false;
 
     const sock = new WebSocket(wsRealUrl);
     dm.ws = sock;
@@ -1902,7 +1912,9 @@ window.dmConnectStream = async function () {
           const stakeUsed = Number(poc.buy_price || 0);
           const baseStake = Math.max(0.35, parseFloat(document.getElementById('dmBaseStake').value) || 10);
           const recMult = Math.max(1.0, parseFloat(document.getElementById('dmRecMult').value) || 1.5);
-          const tpTarget = Math.max(1, parseFloat(document.getElementById('dmTakeProfit').value) || 15);
+                  const tpInputs = Array.from(document.querySelectorAll('input')).filter(i => i.closest('div')?.textContent?.includes('TP ($)'));
+        const tpTarget = parseFloat((tpInputs[tpInputs.length - 1] || document.getElementById('dmTakeProfit'))?.value) || 4;
+         
 
           dm.sessionPnL = +(dm.sessionPnL + profit).toFixed(2);
 
@@ -1953,9 +1965,12 @@ window.dmConnectStream = async function () {
         }
       } catch (_) {}
     };
-  } catch (err) {
-    document.getElementById('dmFeedStatus').textContent = `● ${err.message || 'AUTH ERROR'}`;
-  }
+          } catch (err) {
+          dm.connecting = false;
+          document.getElementById('dmFeedStatus').textContent = `• RETRYING CONNECTION...`;
+          dm.reconnectTimer = setTimeout(() => window.dmConnectStream(), 3000);
+        }
+       
 };
 
 (function dockRadarAsMainTerminal() {
