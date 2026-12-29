@@ -1782,8 +1782,9 @@ window.dmToggleAuto = (forceState) => {
   }
 };
 window.dmFireMatch = () => {
-        const tpBox = document.getElementById('dmTp') || document.getElementById('dmTakeProfit');
-        const tpVal = parseFloat(tpBox?.value);
+                const rowInputs = document.getElementById('dmRecMult')?.closest('div')?.parentElement?.querySelectorAll('input') || [];
+        const tpVal = parseFloat((rowInputs[3] || document.getElementById('dmTakeProfit'))?.value);
+  
         if (dm.auto && !isNaN(tpVal) && tpVal > 0 && dm.sessionPnl >= tpVal) {
           window.dmToggleAuto(false);
           return;
@@ -1912,8 +1913,9 @@ window.dmFireMatch = () => {
           const stakeUsed = Number(poc.buy_price || 0);
           const baseStake = Math.max(0.35, parseFloat(document.getElementById('dmBaseStake').value) || 10);
           const recMult = Math.max(1.0, parseFloat(document.getElementById('dmRecMult').value) || 1.5);
-                  const tpInputs = Array.from(document.querySelectorAll('input')).filter(i => i.closest('div')?.textContent?.includes('TP ($)'));
-        const tpTarget = parseFloat((tpInputs[tpInputs.length - 1] || document.getElementById('dmTakeProfit'))?.value) || 4;
+                          const rowInputs = document.getElementById('dmRecMult')?.closest('div')?.parentElement?.querySelectorAll('input') || [];
+        const tpTarget = parseFloat((rowInputs[3] || document.getElementById('dmTakeProfit'))?.value);
+        
          
 
           dm.sessionPnL = +(dm.sessionPnL + profit).toFixed(2);
@@ -1943,15 +1945,16 @@ window.dmFireMatch = () => {
         if (dm.history.length > 20) dm.history.pop();
         renderSessionUI();
 
-        const log = document.getElementById('dmTradeLog');
-        if (dm.auto && dm.sessionPnl >= tpTarget) {
-          window.dmToggleAuto(false);
+                const log = document.getElementById('dmTradeLog');
+        if (!isNaN(tpTarget) && tpTarget > 0 && dm.sessionPnl >= tpTarget) {
+          if (dm.auto) window.dmToggleAuto(false);
           log.style.color = '#10b981';
           log.textContent = `🎯 AUTO STOPPED • TAKE PROFIT REACHED (+$${dm.sessionPnl.toFixed(2)})`;
-        } else if (!log.textContent.includes('TAKE PROFIT REACHED')) {
+        } else {
           log.style.color = profit >= 0 ? '#10b981' : '#ef4444';
           log.textContent = `${profit >= 0 ? 'WIN' : 'LOSS'}: ${profit >= 0 ? '+' : '-'}$${Math.abs(profit).toFixed(2)} (Exit: ${poc.exit_tick_display_value || '-'})`;
         }
+
 
         if (sock && sock.readyState === 1) sock.send(JSON.stringify({ balance: 1 }));
         } else if (msg.error) {
