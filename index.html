@@ -1782,15 +1782,9 @@ window.dmToggleAuto = (forceState) => {
   }
 };
 window.dmFireMatch = () => {
-                const rowInputs = document.getElementById('dmRecMult')?.closest('div')?.parentElement?.querySelectorAll('input') || [];
-        const tpVal = parseFloat((rowInputs[3] || document.getElementById('dmTakeProfit'))?.value);
-  
-        if (dm.auto && !isNaN(tpVal) && tpVal > 0 && dm.sessionPnl >= tpVal) {
-          window.dmToggleAuto(false);
-          return;
-        }
-        if (!dm.ws || dm.ws.readyState !== 1) { window.dmConnectStream(); return; }
+                if (!dm.ws || dm.ws.readyState !== 1) { window.dmConnectStream(); return; }
         if (dm.inFlight) return;
+        
 
         // Find the highest-confidence market >= 80% across all 5 indices
         let bestSym = null;
@@ -1913,23 +1907,22 @@ window.dmFireMatch = () => {
           const stakeUsed = Number(poc.buy_price || 0);
           const baseStake = Math.max(0.35, parseFloat(document.getElementById('dmBaseStake').value) || 10);
           const recMult = Math.max(1.0, parseFloat(document.getElementById('dmRecMult').value) || 1.5);
-                          const rowInputs = document.getElementById('dmRecMult')?.closest('div')?.parentElement?.querySelectorAll('input') || [];
-        const tpTarget = parseFloat((rowInputs[3] || document.getElementById('dmTakeProfit'))?.value);
-        
-         
+                          dm.bankedProfit = dm.bankedProfit || 0;
+        dm.cyclePnl = +((dm.cyclePnl || 0) + profit).toFixed(2);
+        dm.sessionPnl = +(dm.bankedProfit + dm.cyclePnl).toFixed(2);
 
-          dm.sessionPnL = +(dm.sessionPnL + profit).toFixed(2);
-
-          if (profit >= 0) {
-            dm.wins++;
-            dm.lossStreak = 0;
-            dm.recoveryStep = 0;
-            dm.cooldownTicks = 1;
-            document.getElementById('dmStake').value = baseStake.toFixed(2);
-          } else {
+        if (dm.cyclePnl > 0) {
+          dm.bankedProfit = +(dm.bankedProfit + dm.cyclePnl).toFixed(2);
+          dm.cyclePnl = 0;
+          dm.wins++;
+          dm.lossStreak = 0;
+          dm.recoveryStep = 0;
+          dm.cooldownTicks = 2;
+          document.getElementById('dmStake').value = baseStake.toFixed(2);
+        } else {
           dm.losses++;
           dm.lossStreak++;
-          dm.cooldownTicks = 6;
+          dm.cooldownTicks = 5;
           dm.recoveryStep++;
           document.getElementById('dmStake').value = (stakeUsed * recMult).toFixed(2);
         }
@@ -1942,18 +1935,17 @@ window.dmFireMatch = () => {
           profit,
           time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
         });
-        if (dm.history.length > 20) dm.history.pop();
+        if (dm.history.length > 500) dm.history.pop();
         renderSessionUI();
 
-                const log = document.getElementById('dmTradeLog');
-        if (!isNaN(tpTarget) && tpTarget > 0 && dm.sessionPnl >= tpTarget) {
-          if (dm.auto) window.dmToggleAuto(false);
+        const log = document.getElementById('dmTradeLog');
+        if (dm.cyclePnl === 0) {
           log.style.color = '#10b981';
-          log.textContent = `🎯 AUTO STOPPED • TAKE PROFIT REACHED (+$${dm.sessionPnl.toFixed(2)})`;
+          log.textContent = `💰 BANKED! Total Banked: +$${dm.bankedProfit.toFixed(2)} • Next Cycle: $${baseStake.toFixed(2)}`;
         } else {
-          log.style.color = profit >= 0 ? '#10b981' : '#ef4444';
-          log.textContent = `${profit >= 0 ? 'WIN' : 'LOSS'}: ${profit >= 0 ? '+' : '-'}$${Math.abs(profit).toFixed(2)} (Exit: ${poc.exit_tick_display_value || '-'})`;
-        }
+          log.style.color = '#f59e0b';
+          log.textContent = `🔄 RECOVERING CYCLE (${dm.cyclePnl >= 0 ? '+' : '-'}$${Math.abs(dm.cyclePnl).toFixed(2)}) • Next Stake: $${document.getElementById('dmStake').value}`;
+  }
 
 
         if (sock && sock.readyState === 1) sock.send(JSON.stringify({ balance: 1 }));
@@ -2009,6 +2001,8 @@ window.dmFireMatch = () => {
 const nav = mainScreen ? mainScreen.querySelector('.nav') : null;
     if (mainScreen && nav) mainScreen.insertBefore(modal, nav);
   }
+ const histBox = document.getElementById('dmHistory') || document.getElementById('dmTradeHistory');
+  if (histBox) { histBox.style.maxHeight = '240px'; histBox.style.overflowY = 'auto'; }
   const origOpenView = window.openView;
   window.openView = function (v) {
     if (typeof origOpenView === 'function') origOpenView(v);
